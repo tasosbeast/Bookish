@@ -180,7 +180,14 @@ test('reading flow shelf management and rating/review separation', { timeout: 60
   const reviewRatingSelect = document.querySelector('.review-form select');
   assert.equal(reviewRatingSelect.value, '4', 'ReviewForm rating should initialize from personal.shelf.userRating');
 
-  // 3. changing status currently_reading -> want_to_read: save sends status but not userRating, does NOT scroll to #review
+  // 3. Saving the current shelf confirms its actual destination.
+  writes = [];
+  await click('Save changes');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].status, 'currently_reading');
+  assert.ok(document.querySelector('.detail-copy .success-notice')?.textContent.includes('Added to Currently reading.'));
+
+  // 3a. changing status currently_reading -> want_to_read: save sends status but not userRating, does NOT scroll to #review
   scrolledElements = [];
   writes = [];
   const statusSelect = document.querySelector('.reading-form select');
@@ -193,8 +200,7 @@ test('reading flow shelf management and rating/review separation', { timeout: 60
   assert.equal(personal.shelf.userRating, 4, 'userRating preserved in personal shelf');
   assert.equal(scrolledElements.length, 0, 'want_to_read should not scroll to #review');
   // Check global page-level notice for shelf save
-  const globalNotice = document.querySelector('.detail-copy .success-notice');
-  assert.ok(globalNotice && globalNotice.textContent.includes('Your bookshelf has been updated.'));
+  assert.ok(document.querySelector('.detail-copy .success-notice')?.textContent.includes('Added to Want to read.'));
 
   // 3b. changing an existing rating sends userRating: Number(rating)
   writes = [];
@@ -232,6 +238,7 @@ test('reading flow shelf management and rating/review separation', { timeout: 60
   assert.equal(scrolledElements.length, 1, 'transitioning to read must scroll to #review');
   assert.equal(scrolledElements[0].id, 'review');
   assert.deepEqual(scrolledElements[0].options, { behavior: 'smooth' });
+  assert.ok(document.querySelector('.detail-copy .success-notice')?.textContent.includes('Added to Read.'));
 
   // 4b. date-only save with unchanged rating omits userRating
   scrolledElements = [];
@@ -266,6 +273,8 @@ test('reading flow shelf management and rating/review separation', { timeout: 60
   await changeSelect(statusSelect, 'currently_reading');
   await click('Save changes'); // will fail
   assert.equal(scrolledElements.length, 0, 'failed save must not scroll');
+  assert.equal(document.querySelector('.detail-copy .success-notice'), null, 'failed shelf save must clear the previous success notice');
+  assert.ok(document.querySelector('.reading-form .error-notice[role="alert"]'), 'failed shelf save must show its error state');
   failPost = false;
 
   // 7. Local review success notice on save

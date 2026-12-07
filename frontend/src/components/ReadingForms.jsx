@@ -11,7 +11,7 @@ function getLocalDateString() {
   return `${year}-${month}-${day}`;
 }
 
-export function ShelfForm({ personal, onSaved }) {
+export function ShelfForm({ personal, onSaved, onSaveStart }) {
   const id = useId();
   const hasShelfStatus = Boolean(personal.shelf?.status);
   const [status, setStatus] = useDraftValue(personal.shelf?.status ?? 'want_to_read');
@@ -33,7 +33,7 @@ export function ShelfForm({ personal, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   async function save(event) {
-    event.preventDefault(); setBusy(true); setError(null);
+    event.preventDefault(); setBusy(true); setError(null); onSaveStart?.();
     const previousStatus = personal.shelf?.status;
     const isTransitionToRead = previousStatus !== 'read' && status === 'read';
     const currentRating = rating ? Number(rating) : null;
@@ -59,7 +59,8 @@ export function ShelfForm({ personal, onSaved }) {
         : (body.userRating !== undefined ? body.userRating : confirmedRatingRef.current);
       confirmedRatingRef.current = persistedRating;
       setSavedRating(prev => ({ ...prev, value: persistedRating }));
-      onSaved('Your bookshelf has been updated.', { scrollToReview: isTransitionToRead });
+      const statusLabel = statuses.find(([value]) => value === status)?.[1] ?? status;
+      onSaved(`Added to ${statusLabel}.`, { scrollToReview: isTransitionToRead });
     } catch (error) { setError(error); } finally { setBusy(false); }
   }
   async function remove() {
