@@ -216,7 +216,7 @@ test('My Books shelf transitions to Read guide user to rating/review while other
     'Read -> Read finish-date edit stays on /my-books'
   );
   assert.ok(
-    document.querySelector('.success-notice')?.textContent.includes('Your bookshelf has been updated.'),
+    document.querySelector('.success-notice')?.textContent.includes('Added to Read.'),
     'Success notice is displayed'
   );
 
