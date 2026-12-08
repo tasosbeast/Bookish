@@ -15,9 +15,16 @@ export default function Layout() {
   const [logoutError, setLogoutError] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
+  useEffect(() => { if (auth.user) setLogoutError(null); }, [auth.user]);
   async function logout() {
     setBusy(true); setLogoutError(null);
-    try { await session.logout(); } catch (error) { setLogoutError(error); } finally { setBusy(false); }
+    try {
+      await session.logout({
+        onUnconfirmed: error => {
+          if (session.getSnapshot().status === 'guest') setLogoutError(error);
+        },
+      });
+    } catch (error) { setLogoutError(error); } finally { setBusy(false); }
   }
   return <div className="app-shell">
     <a href="#main" className="skip-link">Skip to content</a>

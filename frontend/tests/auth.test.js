@@ -64,7 +64,8 @@ test('logout storage event clears an idle tab and failed logout stays signed out
     return json({ accessToken: jwt(Date.now() / 1000 + 900), user: { id: 'reader' } });
   } });
   await idle.initialize();
-  await assert.rejects(first.logout(), /offline/);
+  await assert.rejects(first.logout(), error =>
+    error.code === 'LOGOUT_UNCONFIRMED' && error.cause?.message === 'offline');
   storageEvent({ key: 'bookish:session:/api' });
   assert.equal(idle.getSnapshot().status, 'guest');
   assert.equal((await idle.credentials()).token, null);

@@ -18,7 +18,25 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     original.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
-  Object.defineProperty(navigator, 'locks', { value: { request: (_key, _options, work) => work() } });
+  let holdNextLock = false;
+  let releaseBlockedLock = null;
+  const lockManager = {
+    request: (_key, _options, work) => {
+      if (holdNextLock) {
+        holdNextLock = false;
+        return new Promise((resolve, reject) => {
+          let released = false;
+          releaseBlockedLock = () => {
+            if (released) return;
+            released = true;
+            Promise.resolve().then(work).then(resolve, reject);
+          };
+        });
+      }
+      return work();
+    },
+  };
+  Object.defineProperty(navigator, 'locks', { value: lockManager });
   const nativeFetch = globalThis.fetch;
 
   const calls = [];
@@ -35,6 +53,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   let refreshedToken = null;
   let allowRegister = false;
   let changeSessionOnDelete = false;
+  let logoutStatus = 204;
   const testPublicKey = 'BGouzo1xJ7_lwbhCB1DsNprRI7yu1PeBoyThiRRlIrwG_S9ZrJW7hkNOnH2_vAZH1U6zB-wTBFkbm5xStaPLKWk';
 
   function issueToken(expSeconds) {
@@ -121,7 +140,10 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     if (url.pathname === '/api/auth/me') {
       return Response.json({ user: { id: 'user-logout-push', username: 'reader', email: 'reader@example.com' } });
     }
-    if (url.pathname === '/api/auth/logout') return new Response(null, { status: 204 });
+    if (url.pathname === '/api/auth/logout') {
+      return logoutStatus === 204 ? new Response(null, { status: 204 }) :
+        Response.json({ error: { code: 'SERVER_ERROR', message: 'logout confirmation failed' } }, { status: logoutStatus });
+    }
     if (url.pathname === '/api/push/subscriptions' && method === 'DELETE') {
       if (changeSessionOnDelete) {
         let storageKey = null;
@@ -241,6 +263,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   assert.equal(session.getSnapshot().status, 'guest');
   assert.equal((await session.credentials()).token, null);
   assert.ok(document.body.textContent.includes('Log in'));
+  assert.equal(document.querySelector('.error-notice'), null, 'Confirmed server sign-out shows no warning');
 
   // No subscription, including when permission is denied and when push is unsupported.
   await signIn();
@@ -296,6 +319,63 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   assert.equal(warnings.filter(line => line.includes('browser unsubscribe failed')).length, 1);
   assert.equal(warnings.filter(line => line.includes('delete failed')).length, 1);
 
+  await act(async () => root.unmount());
+  root = null;
+
+  // A local sign-out remains immediate while the auth lock delays server confirmation.
+  // The late failure must explain the local state without suggesting server success.
+  await signIn();
+  mockSubscription = null;
+  unsubscribeError = null;
+  logoutStatus = 500;
+  root = createRoot(document.getElementById('root'));
+  await act(async () => root.render(
+    h(MemoryRouter, { initialEntries: ['/'] },
+      h(Routes, null, h(Route, { path: '*', element: h(Layout) })),
+    ),
+  ));
+  const delayedSignOut = Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Sign out');
+  assert.ok(delayedSignOut, 'Header offers Sign out before the delayed confirmation');
+  const nativeSetTimeout = globalThis.setTimeout;
+  const logoutWarnings = [];
+  console.warn = (...args) => logoutWarnings.push(args.map(String).join(' '));
+  globalThis.setTimeout = (callback, delay, ...args) => nativeSetTimeout(callback, delay === 10000 ? 5 : delay, ...args);
+  holdNextLock = true;
+  const delayedStart = calls.length;
+  try {
+    await act(async () => { delayedSignOut.click(); });
+    assert.equal(session.getSnapshot().status, 'guest', 'This device is signed out before the server request can start');
+    assert.ok(document.body.textContent.includes('Log in'), 'Signed-out navigation appears while the server request is pending');
+    assert.equal(document.querySelector('.error-notice'), null, 'No warning appears before the server confirmation fails');
+    await act(async () => {
+      for (let attempt = 0; attempt < 50 && !logoutWarnings.some(line => line.includes('this device is already signed out')); attempt += 1) {
+        await new Promise(resolve => nativeSetTimeout(resolve, 1));
+      }
+    });
+    assert.ok(logoutWarnings.some(line => line.includes('this device is already signed out')), 'Local sign-out returns while server confirmation is delayed');
+    assert.equal(document.querySelector('.error-notice'), null, 'A pending server confirmation is not presented as success or failure');
+    globalThis.setTimeout = nativeSetTimeout;
+    const release = releaseBlockedLock;
+    releaseBlockedLock = null;
+    release?.();
+    await act(async () => {
+      for (let attempt = 0; attempt < 50 && !document.body.textContent.includes('You are signed out on this device, but server sign-out could not be confirmed.'); attempt += 1) {
+        await new Promise(resolve => nativeSetTimeout(resolve, 1));
+      }
+    });
+    assert.equal(document.body.textContent.includes('You are signed out on this device, but server sign-out could not be confirmed.'), true);
+    assert.equal(session.getSnapshot().status, 'guest');
+    assert.ok(since(delayedStart).some(call => call.path === '/api/auth/logout'), 'The delayed server sign-out request was attempted');
+  } finally {
+    globalThis.setTimeout = nativeSetTimeout;
+    console.warn = originalWarn;
+    const release = releaseBlockedLock;
+    releaseBlockedLock = null;
+    release?.();
+    logoutStatus = 204;
+  }
+  await signIn();
+  assert.equal(document.querySelector('.error-notice'), null, 'A later successful sign-in clears the old sign-out warning');
   await act(async () => root.unmount());
   root = null;
 

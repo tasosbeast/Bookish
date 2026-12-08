@@ -3,6 +3,13 @@ import { ApiError, readResponse } from './http.js';
 // Tokens live only in this closure. Storage carries an account-change marker, never credentials.
 const LOGOUT_CLEANUP_MS = 3000;
 const LOGOUT_LOCK_WAIT_MS = 10000;
+const LOGOUT_UNCONFIRMED_MESSAGE = 'You are signed out on this device, but server sign-out could not be confirmed.';
+
+function logoutUnconfirmed(error) {
+  const notice = new ApiError(0, 'LOGOUT_UNCONFIRMED', LOGOUT_UNCONFIRMED_MESSAGE);
+  notice.cause = error;
+  return notice;
+}
 
 export function createSession({ baseUrl, fetcher = fetch, locks, storage, channel, listenStorage = () => () => {}, now = Date.now, makeId = () => crypto.randomUUID(), beforeLogout, onSignedOut, logoutCleanupMs = LOGOUT_CLEANUP_MS, logoutLockWaitMs = LOGOUT_LOCK_WAIT_MS }) {
   const key = `bookish:session:${baseUrl}`;
@@ -131,7 +138,7 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
       pending.then(value => finish(resolve, value), error => finish(reject, error));
     });
   }
-  async function logout() {
+  async function logout({ onUnconfirmed } = {}) {
     // Bound push cleanup so a cold API or a hung PushManager cannot leave the reader signed in.
     explicitLogout = true;
     try {
@@ -155,16 +162,22 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
       publish(true);
       clear();
       const revocation = exclusive(async () => { await authPost('logout'); });
-      const finished = revocation.then(() => 'done', () => 'failed');
+      const finished = revocation.then(
+        () => ({ status: 'confirmed' }),
+        error => ({ status: 'unconfirmed', error }),
+      );
       let timer;
       const timedOut = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), logoutLockWaitMs); });
       try {
         const outcome = await Promise.race([finished, timedOut]);
         if (outcome === 'timeout') {
           console.warn('[session] Sign-out is waiting on another request; this device is already signed out');
+          void finished.then(result => {
+            if (result.status === 'unconfirmed') onUnconfirmed?.(logoutUnconfirmed(result.error));
+          });
           return;
         }
-        if (outcome === 'failed') await revocation;
+        if (outcome.status === 'unconfirmed') throw logoutUnconfirmed(outcome.error);
       } finally { clearTimeout(timer); }
     } finally { explicitLogout = false; }
   }
