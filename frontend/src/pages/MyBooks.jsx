@@ -82,18 +82,16 @@ export default function MyBooks() {
     ? 'No books on this shelf yet. Discover a book or choose another shelf.'
     : 'Find something that catches your eye and add it to your books.';
 
+  const showDiscoverCta = Boolean(status && !q && shelves.data?.pagination.total === 0 && !shelves.loading && !shelves.error);
   const emptyAction = emptyPage ? (
     <button className="button secondary" onClick={() => change({ page: 1 }, true)}>
       Back to first page
     </button>
-  ) : hasFilters ? (
-    <button className="button secondary" onClick={() => { setSearch(''); change({ q: null, status: null }); }}>
-      Clear filters
-    </button>
   ) : (
-    <Link className="button" to="/">
-      Discover books
-    </Link>
+    <>
+      {hasFilters && <button className="button secondary" onClick={() => { setSearch(''); change({ q: null, status: null }); }}>Clear filters</button>}
+      {showDiscoverCta && <Link className="button" to="/">Discover books</Link>}
+    </>
   );
 
   return (
