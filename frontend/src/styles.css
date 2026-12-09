@@ -406,3 +406,8 @@
 }
 
 
+
+.cover-source-credit { display: block; margin: 4px auto 0; }
+.copyright-page { max-width: 720px; }
+.copyright-page p { margin-block: 0.75rem; }
+.copyright-page a, .footer-copyright { text-decoration: underline; }
