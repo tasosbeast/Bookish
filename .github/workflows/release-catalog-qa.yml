@@ -9,6 +9,12 @@ on:
       - tests/integration/release-catalog.test.js
       - tests/setup.js
       - scripts/catalog/release-catalog.js
+      - scripts/import-catalog.js
+      - scripts/catalog/import.js
+      - scripts/catalog/contracts.js
+      - src/lib/prisma.js
+      - src/config/env.js
+      - tests/ci/catalog-import-cli.test.js
       - prisma/**
       - package.json
       - package-lock.json
@@ -19,13 +25,14 @@ permissions:
 
 jobs:
   release-catalog-qa:
-    name: Synthetic release catalog QA
+    name: Synthetic catalog and release QA
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://bookish_import_qa:ci-only-not-secret@127.0.0.1:5432/bookish_import_qa_test
       TEST_DATABASE_URL: postgresql://bookish_import_qa:ci-only-not-secret@127.0.0.1:5432/bookish_import_qa_test
       NODE_ENV: test
+      BOOKISH_CATALOG_IMPORT_CLI_QA: "1"
     services:
       postgres:
         image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -116,3 +123,6 @@ jobs:
 
       - name: Run synthetic release catalog integration tests
         run: node --test tests/integration/release-catalog.test.js
+
+      - name: Run synthetic catalog import CLI integration test
+        run: node --test tests/ci/catalog-import-cli.test.js
