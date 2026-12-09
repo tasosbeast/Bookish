@@ -12,6 +12,7 @@ on:
       - scripts/import-catalog.js
       - scripts/catalog/import.js
       - scripts/catalog/contracts.js
+      - src/lib/transaction.js
       - src/lib/prisma.js
       - src/config/env.js
       - tests/ci/catalog-import-cli.test.js
