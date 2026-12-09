@@ -116,6 +116,8 @@
   .empty-state h2 { font-size: 29px; }
   .empty-state p { max-width: 440px; margin: 14px auto 0; color: #72796c; font-size: 14px; }
   .empty-state .button { margin-top: 24px; }
+  .my-books-empty-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+  .my-books-empty-actions .button { margin-top: 0; max-width: 100%; }
   .reading-note { margin: 36px 0 55px; padding-top: 25px; border-top: 1px solid #dedfd4; display: flex; align-items: center; gap: 12px; color: #68755c; }
   .reading-note p { font: italic 18px var(--font-serif); }
   .reading-note>span { margin-left: auto; font-size: 11px; color: #848979; }
@@ -399,6 +401,8 @@
 @media (max-width: 480px) {
   .main-nav { gap: 16px; }
   .calendar-weekday-header { font-size: 9px; letter-spacing: 0.5px; }
+  .my-books-empty-actions { flex-direction: column; }
+  .my-books-empty-actions .button { width: min(100%, 240px); }
 }
 
 

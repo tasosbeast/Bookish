@@ -88,10 +88,14 @@ export default function MyBooks() {
       Back to first page
     </button>
   ) : (
-    <>
-      {hasFilters && <button className="button secondary" onClick={() => { setSearch(''); change({ q: null, status: null }); }}>Clear filters</button>}
-      {showDiscoverCta && <Link className="button" to="/">Discover books</Link>}
-    </>
+    showDiscoverCta ? (
+      <div className="my-books-empty-actions">
+        {hasFilters && <button className="button secondary" onClick={() => { setSearch(''); change({ q: null, status: null }); }}>Clear filters</button>}
+        <Link className="button" to="/">Discover books</Link>
+      </div>
+    ) : (
+      hasFilters && <button className="button secondary" onClick={() => { setSearch(''); change({ q: null, status: null }); }}>Clear filters</button>
+    )
   );
 
   return (
