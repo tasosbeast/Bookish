@@ -110,7 +110,7 @@ test('catalog:import --artifact stays job-local, dry-runs cleanly, applies idemp
     }));
 
     const dryRun = runImport(artifactPath, '--dry-run', 'Dry run (would change): ');
-    assert.deepEqual(dryRun, { created: 0, updated: 0, unchanged: 0, skipped: 0, failed: 0, resolved: 2 });
+    assert.deepEqual(dryRun, { created: 2, updated: 0, unchanged: 0, skipped: 0, failed: 0, resolved: 2 });
     const countAfterDryRun = await client.query('SELECT COUNT(*)::int AS count FROM books');
     assert.equal(countAfterDryRun.rows[0].count, baselineBookCount, 'Dry-run must not mutate the database');
     const afterDryRunRows = await client.query('SELECT isbn FROM books WHERE isbn = ANY($1::varchar[])', [SYNTHETIC_ISBNS]);
