@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth.js';
 import { session } from '../lib/api.js';
 import { Icon, ErrorNotice } from './shared.jsx';
 import { NotificationBell } from './NotificationBell.jsx';
+import { feedbackUrl } from '../lib/bookCovers.js';
 
 function BrandWordmark({ className }) {
   return <Link to="/" className={className} aria-label="Bookish"><span className="wordmark" aria-hidden="true">b<Icon className="wordmark-book" strokeWidth={2} />kish<span className="brand-dot">.</span></span></Link>;
@@ -39,6 +40,6 @@ export default function Layout() {
     </div></header>
     {(auth.error || logoutError) && <div className="container pt-4"><ErrorNotice error={logoutError || auth.error} retry={auth.error ? () => session.refresh().catch(() => {}) : undefined} /></div>}
     <main id="main" tabIndex={-1}><Outlet /></main>
-    <footer className="site-footer container"><BrandWordmark className="footer-brand" /><span>A home for your next chapter.</span><span className="footer-note">Book metadata and covers: <a href="https://openlibrary.org/">Open Library</a></span><span className="footer-note"><a href="https://docs.google.com/forms/d/e/1FAIpQLScCd1pH7Spq2p0i5aZo0eIq3NmHzBKfIgaaITJLioO-s2QoEA/viewform?usp=sharing&ouid=106005455597214982303" target="_blank" rel="noopener noreferrer">Send feedback</a></span></footer>
+    <footer className="site-footer container"><BrandWordmark className="footer-brand" /><span>A home for your next chapter.</span><span className="footer-note">Book metadata and covers: <a href="https://openlibrary.org/">Open Library</a></span><span className="footer-note"><a href={feedbackUrl} target="_blank" rel="noopener noreferrer">Send feedback</a></span><Link className="footer-copyright" to="/copyright">Copyright / Report a cover</Link></footer>
   </div>;
 }

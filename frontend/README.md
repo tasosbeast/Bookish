@@ -47,3 +47,11 @@ For manual browser checks, start the dedicated migrated test database, set `TEST
 In the harness terminal, enter `fail-next-read` to fail exactly one book-detail GET, or `fail-next-write` to fail one shelf/review POST. The injected response is an explicit 503, while other requests still use the real Express/Prisma API. Repeating a like command after its follow-up read fails also verifies idempotent PUT/DELETE behavior. These controls do not exist in the production API.
 
 For a background process, write the same command to the temporary `controlFile` path printed at startup (for example, `Set-Content -LiteralPath '<printed path>' -Value 'fail-next-read'` in PowerShell). Use the printed path from the current run. To finish, enter or write `stop`, or use Ctrl+C; this removes only the harness's tracked fixtures and control file. Avoid force-killing the harness or shutting down Docker before cleanup completes. Restart Vite without the test API override to use the normal API afterward.
+
+### Cover sources and copyright reports
+
+The public footer links to the cover policy at /copyright. Set the public VITE_COPYRIGHT_EMAIL build variable to a monitored reporting address. When it is unset, the page links to the existing feedback form and Google Books thumbnails stay disabled.
+
+Existing catalog cover URLs are loaded from their source. A manually verified Google Books edition can provide a linked thumbnail on the book details page when the catalog has no image. Check the exact ISBN and provider display terms before adding an edition to the map in frontend/src/lib/bookCovers.js.
+
+Review incoming reports promptly and record the affected Bookish page, the decision and the response. To hide a cover, add the internal Bookish book ID to VITE_HIDDEN_COVER_BOOK_IDS and rebuild the frontend. The setting hides the image in Bookish while the report is reviewed. It does not remove the image from the provider.
