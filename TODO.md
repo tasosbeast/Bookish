@@ -1,6 +1,10 @@
-# Current Task
+# Historical task notes
 
-First Controlled Catalog Audit — Phase A (Preflight).
+Current work and backlog: [GitHub Issues](https://github.com/tasosbeast/Bookish/issues).
+
+## Paused: First Controlled Catalog Audit — Phase A (Preflight)
+
+The original scope below is retained for reference. Phase A is paused; neither phase is authorized to run from this document.
 
 ## Objective
 

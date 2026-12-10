@@ -16,7 +16,7 @@ Read this file before making changes.
 
 ## Before coding
 
-1. Read `TODO.md`.
+1. Read the active GitHub issue. See `AI_WORKFLOW.md` for handoffs and approval gates.
 2. Read only the relevant parts of `SPEC.md` and `PLAN.md` when needed.
 3. Inspect only files relevant to the current task.
 4. Search the repository before assuming how something works.

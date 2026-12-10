@@ -49,6 +49,6 @@ Focus on user-visible gaps and production readiness. Avoid broad architectural r
 - [ ] Social features beyond current review interactions
 - [ ] Performance work based on measured bottlenecks
 
-## Workflow rule
+## Current work
 
-Only one item should be active in `TODO.md` at a time. Complete, verify, and commit that item before starting the next one.
+See [GitHub Issues](https://github.com/tasosbeast/Bookish/issues) for the active task and backlog. This roadmap is for milestones only.
