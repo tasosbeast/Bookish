@@ -193,6 +193,12 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
   }
   function invalidate(rejectedToken) { if (token === rejectedToken) clear(); }
   function accountUnchanged(id) { sync(); return marker?.id === id; }
+  function captureAccount() {
+    sync();
+    const id = marker?.id;
+    const userId = state.user?.id;
+    return () => accountUnchanged(id) && state.user?.id === userId;
+  }
   function changed() {
     try {
       sync();
@@ -206,7 +212,7 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
   if (channel) channel.onmessage = changed;
   const unlisten = listenStorage(event => { if (event.key === key) changed(); });
   return {
-    initialize, refresh, authenticate, logout, credentials, invalidate, accountUnchanged, updateUser,
+    initialize, refresh, authenticate, logout, credentials, invalidate, accountUnchanged, captureAccount, updateUser,
     isExpired: value => {
       // Another request may already have replaced this token while its response was in flight.
       try { return JSON.parse(atob(value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000 <= now(); }

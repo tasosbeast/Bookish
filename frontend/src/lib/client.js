@@ -1,15 +1,18 @@
 import { ApiError, readResponse } from './http.js';
 
 export function createApi({ baseUrl, session, fetcher = fetch }) {
-  return async function request(path, { auth = 'optional', method = 'GET', body, signal } = {}) {
+  return async function request(path, { auth = 'optional', method = 'GET', body, signal, beforeSend } = {}) {
     const context = auth === 'none' ? { token: null } : await session.credentials({ signal });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (auth === 'required' && !context.token) throw new ApiError(401, 'AUTH_REQUIRED', 'Please sign in to continue.');
-    const send = token => fetcher(baseUrl + path, {
-      method, signal, credentials: 'include',
-      headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-      ...(body !== undefined && { body: JSON.stringify(body) }),
-    }).then(readResponse);
+    const send = token => {
+      beforeSend?.();
+      return fetcher(baseUrl + path, {
+        method, signal, credentials: 'include',
+        headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+        ...(body !== undefined && { body: JSON.stringify(body) }),
+      }).then(readResponse);
+    };
     const checkAccount = () => {
       if (auth !== 'none' && !session.accountUnchanged(context.marker)) {
         throw new ApiError(409, 'SESSION_CHANGED', 'Your account changed. Please try again.');

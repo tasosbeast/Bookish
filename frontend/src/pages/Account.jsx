@@ -33,6 +33,7 @@ export default function Account() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState(null);
+  const [pushRecovering, setPushRecovering] = useState(false);
   const [pushLoading, setPushLoading] = useState(true);
 
   // Challenges trophies state
@@ -96,11 +97,25 @@ export default function Account() {
   async function handleEnablePush() {
     setPushBusy(true);
     setPushError(null);
+    setPushRecovering(false);
     try {
-      await subscribeToPush();
+      const subscription = await subscribeToPush({
+        onPendingUnsubscribeTimeout: () => setPushRecovering(true),
+        onRecovered: () => {
+          setPushRecovering(false);
+          setPushSubscribed(true);
+        },
+        onRecoveryError: () => {
+          setPushRecovering(false);
+          setPushSubscribed(false);
+          setPushError('Notifications could not be restored. Choose Enable notifications to try again.');
+        },
+      });
+      if (!subscription) return;
       setPushPermission('granted');
       setPushSubscribed(true);
     } catch (err) {
+      setPushRecovering(false);
       if (typeof Notification !== 'undefined') {
         setPushPermission(Notification.permission);
       }
@@ -116,6 +131,7 @@ export default function Account() {
     try {
       await unsubscribeFromPush();
       setPushSubscribed(false);
+      setPushRecovering(false);
     } catch (err) {
       setPushError(err.message || 'Could not disable notifications');
     } finally {
@@ -254,7 +270,7 @@ export default function Account() {
               <p className="muted small">Notifications are blocked in your browser settings.</p>
             ) : pushSubscribed ? (
               <div>
-                <p className="muted small">Browser notifications are enabled on this device.</p>
+                {!pushRecovering && <p className="muted small">Browser notifications are enabled on this device.</p>}
                 <div style={{ marginTop: '16px' }}>
                   <button
                     type="button"
@@ -280,6 +296,9 @@ export default function Account() {
                   </button>
                 </div>
               </div>
+            )}
+            {pushRecovering && (
+              <p className="muted small" role="status">A previous notification cleanup is still running. Notifications may be interrupted until it finishes.</p>
             )}
             {pushError && (
               <p className="reader-error small-error" role="alert" style={{ marginTop: '8px' }}>
