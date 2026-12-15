@@ -334,4 +334,64 @@ test('Account page: browser push notifications UI states and interactions', { ti
     Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Enable notifications'),
     'Offers Enable notifications button again'
   );
+
+  // A timed-out late unsubscribe warns without blocking setup. If repair fails,
+  // the user can retry directly, without disabling a non-existent subscription.
+  const { unsubscribeFromPush } = await server.ssrLoadModule('/src/lib/push.js');
+  let releasePendingUnsubscribe;
+  mockSubscription = {
+    endpoint: testEndpoint,
+    toJSON: () => ({ endpoint: testEndpoint, keys: { p256dh: 'mock-p256dh', auth: 'mock-auth' } }),
+    unsubscribe: () => new Promise(resolve => {
+      releasePendingUnsubscribe = () => { mockSubscription = null; resolve(true); };
+    }),
+  };
+  const pendingUnsubscribe = unsubscribeFromPush();
+  for (let attempt = 0; attempt < 50 && !releasePendingUnsubscribe; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(typeof releasePendingUnsubscribe, 'function');
+  const retryEnableButton = Array.from(document.querySelectorAll('button')).find(
+    button => button.textContent.trim() === 'Enable notifications',
+  );
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await act(async () => {
+      retryEnableButton.click();
+      t.mock.timers.tick(5000);
+    });
+  } finally {
+    t.mock.timers.reset();
+  }
+  assert.ok(
+    document.body.textContent.includes('A previous notification cleanup is still running. Notifications may be interrupted until it finishes.'),
+    'Explains the timeout and that setup continues',
+  );
+  assert.ok(!document.body.textContent.includes('Browser notifications are enabled on this device.'), 'The UI does not claim delivery is confirmed');
+  const disableWhileRecovering = Array.from(document.querySelectorAll('button')).find(
+    button => button.textContent.trim() === 'Disable notifications',
+  );
+  assert.equal(disableWhileRecovering?.disabled, false, 'The timeout does not leave the Account toggle blocked');
+  const normalSubscribe = mockPushManager.subscribe;
+  mockPushManager.subscribe = async () => { throw new Error('push service unavailable'); };
+  await act(async () => {
+    releasePendingUnsubscribe();
+    await pendingUnsubscribe;
+  });
+  assert.equal(mockSubscription, null);
+  assert.ok(document.body.textContent.includes('Notifications could not be restored. Choose Enable notifications to try again.'));
+  assert.ok(!document.body.textContent.includes('Browser notifications are enabled on this device.'));
+  mockPushManager.subscribe = normalSubscribe;
+  const retryAfterSettledButton = Array.from(document.querySelectorAll('button')).find(
+    button => button.textContent.trim() === 'Enable notifications',
+  );
+  await act(async () => {
+    retryAfterSettledButton.click();
+  });
+  assert.ok(mockSubscription, 'Retry creates a browser subscription');
+  assert.ok(!document.body.textContent.includes('Notifications could not be restored.'));
+  assert.ok(
+    document.body.textContent.includes('Browser notifications are enabled on this device.'),
+    'Reader can retry and enable notifications after the previous unsubscribe settles',
+  );
 });

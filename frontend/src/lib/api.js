@@ -12,4 +12,4 @@ export const session = createSession({ baseUrl, locks: navigator.locks, storage,
   onSignedOut: () => dropBrowserPushSubscription(),
 });
 export const api = createApi({ baseUrl, session });
-configurePushClient(api);
+configurePushClient(api, session.captureAccount);

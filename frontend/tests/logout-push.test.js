@@ -48,6 +48,9 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   let unsubscribeError = null;
   let permissionRequests = 0;
   let subscriptionGate = null;
+  let nextSubscriptionEndpoint = endpoint;
+  let holdNextSubscriptionPost = null;
+  let loginUserId = 'user-logout-push';
   let accessExpiresIn = 900;
   let loginToken = null;
   let refreshedToken = null;
@@ -57,13 +60,13 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   const testPublicKey = 'BGouzo1xJ7_lwbhCB1DsNprRI7yu1PeBoyThiRRlIrwG_S9ZrJW7hkNOnH2_vAZH1U6zB-wTBFkbm5xStaPLKWk';
 
   function issueToken(expSeconds) {
-    return `header.${btoa(JSON.stringify({ sub: 'user-logout-push', exp: expSeconds }))}.signature`;
+    return `header.${btoa(JSON.stringify({ sub: loginUserId, exp: expSeconds }))}.signature`;
   }
 
-  function subscription() {
+  function subscription(subscriptionEndpoint = endpoint) {
     return {
-      endpoint,
-      toJSON: () => ({ endpoint, keys: { p256dh: 'p256dh', auth: 'auth' } }),
+      endpoint: subscriptionEndpoint,
+      toJSON: () => ({ endpoint: subscriptionEndpoint, keys: { p256dh: 'p256dh', auth: 'auth' } }),
       unsubscribe: async () => {
         unsubscribeCalled += 1;
         if (unsubscribeError) throw unsubscribeError;
@@ -92,7 +95,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
           return mockSubscription;
         },
         subscribe: async () => {
-          mockSubscription = subscription();
+          mockSubscription = subscription(nextSubscriptionEndpoint);
           return mockSubscription;
         },
       },
@@ -125,7 +128,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     if (url.pathname === '/api/auth/login') {
       loginToken = issueToken(Math.floor(Date.now() / 1000) + accessExpiresIn);
       return Response.json({
-        user: { id: 'user-logout-push', username: 'reader', email: 'reader@example.com' },
+        user: { id: loginUserId, username: 'reader', email: 'reader@example.com' },
         accessToken: loginToken,
         expiresIn: 900,
       });
@@ -163,6 +166,11 @@ test('logout removes the push subscription without blocking sign-out', { timeout
       return Response.json({ data: { publicKey: testPublicKey } });
     }
     if (url.pathname === '/api/push/subscriptions' && method === 'POST') {
+      if (holdNextSubscriptionPost) {
+        const hold = holdNextSubscriptionPost;
+        holdNextSubscriptionPost = null;
+        await hold;
+      }
       return Response.json({ data: { status: 'subscribed' } }, { status: 201 });
     }
     if (url.pathname.startsWith('/api/notifications')) {
@@ -453,9 +461,10 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   assert.equal(session.getSnapshot().status, 'guest');
   assert.equal((await session.credentials()).token, null);
 
-  // A late unsubscribe must finish before subscribeToPush creates a replacement.
+  // A settled unsubscribe is awaited before a replacement is created.
   const {
-    subscribeToPush, unsubscribeFromPush, configurePushClient, checkSubscriptionStatus,
+    subscribeToPush, unsubscribeFromPush, dropBrowserPushSubscription, getExistingSubscription,
+    configurePushClient, checkSubscriptionStatus,
   } = await server.ssrLoadModule('/src/lib/push.js');
   const { api } = await server.ssrLoadModule('/src/lib/api.js');
   installPushSupport();
@@ -488,8 +497,9 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   assert.equal(permissionRequests, 1);
   assert.ok(since(raceStart).some(call => call.path === '/api/push/subscriptions' && call.method === 'POST'));
 
-  // A hung unsubscribe cannot block a new subscription for more than about five seconds.
+  // A late unsubscribe after a new subscribe must not remove the replacement.
   mockSubscription = subscription();
+  const staleSubscription = mockSubscription;
   let releaseSlowUnsub;
   mockSubscription.unsubscribe = () => new Promise(resolve => {
     releaseSlowUnsub = () => {
@@ -499,21 +509,129 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     };
   });
   permissionRequests = 0;
+  let timeoutWarned = false;
   const slowUnsub = unsubscribeFromPush();
   for (let attempt = 0; attempt < 50 && !releaseSlowUnsub; attempt += 1) {
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.equal(typeof releaseSlowUnsub, 'function');
   const waitedFrom = Date.now();
-  const limitedSubscribe = subscribeToPush();
+  const statusWhileCleaning = getExistingSubscription();
+  const limitedSubscribe = subscribeToPush({ onPendingUnsubscribeTimeout: () => { timeoutWarned = true; } });
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(permissionRequests, 0, 'subscribe still waits inside the five-second limit');
-  await limitedSubscribe;
+  const [timedOutExistingSubscription] = await Promise.all([statusWhileCleaning, limitedSubscribe]);
   const waitedMs = Date.now() - waitedFrom;
   assert.ok(waitedMs >= 4500 && waitedMs < 8000, `subscribe waited ${waitedMs}ms`);
-  assert.equal(permissionRequests, 1);
+  assert.equal(permissionRequests, 1, 'The Account toggle continues after its bounded wait');
+  assert.equal(timeoutWarned, true, 'The caller is informed that cleanup is still pending');
+  assert.equal(timedOutExistingSubscription, null, 'Account status does not show a subscription while cleanup is unresolved');
+  assert.ok(mockSubscription, 'A subscription exists before the late unsubscribe completes');
+  dom.window.Notification.permission = 'granted';
+  const beforeReplacement = calls.length;
+  nextSubscriptionEndpoint = 'https://push.example.com/sub/replacement';
   releaseSlowUnsub();
   await slowUnsub;
+  assert.ok(mockSubscription, 'The late unsubscribe restores the latest requested subscription');
+  assert.notEqual(mockSubscription, staleSubscription, 'The invalidated browser subscription was replaced');
+  assert.equal(mockSubscription.endpoint, nextSubscriptionEndpoint);
+  assert.deepEqual(since(beforeReplacement)
+    .filter(call => call.path === '/api/push/subscriptions' && call.method === 'POST')
+    .map(call => call.body.endpoint), [nextSubscriptionEndpoint], 'The replacement endpoint is registered exactly once');
+
+  // Forced sign-out cleanup that is still resolving registration must not delete a newer intent.
+  const replacementBeforeDrop = mockSubscription;
+  const registrationApi = navigator.serviceWorker;
+  const originalGetRegistration = registrationApi.getRegistration;
+  let releaseDropRegistration;
+  registrationApi.getRegistration = () => new Promise(resolve => {
+    releaseDropRegistration = () => resolve(originalGetRegistration());
+  });
+  const unsubscribeCountBeforeDrop = unsubscribeCalled;
+  const dropping = dropBrowserPushSubscription();
+  for (let attempt = 0; attempt < 50 && !releaseDropRegistration; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(typeof releaseDropRegistration, 'function');
+  let dropTimeoutWarned = false;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const subscribedAfterTimeout = subscribeToPush({ onPendingUnsubscribeTimeout: () => { dropTimeoutWarned = true; } });
+    t.mock.timers.tick(5000);
+    await subscribedAfterTimeout;
+  } finally {
+    t.mock.timers.reset();
+  }
+  assert.equal(dropTimeoutWarned, true);
+  registrationApi.getRegistration = originalGetRegistration;
+  releaseDropRegistration();
+  assert.equal(await dropping, false);
+  assert.equal(unsubscribeCalled, unsubscribeCountBeforeDrop, 'Stale forced cleanup skips browser unsubscribe');
+  assert.ok(mockSubscription, 'New subscription remains active after stale forced cleanup');
+  assert.equal(mockSubscription, replacementBeforeDrop, 'Stale forced cleanup leaves the replacement untouched');
+
+  // Logout aborts during getRegistration and must not proceed to the browser unsubscribe.
+  let releaseAbortedRegistration;
+  registrationApi.getRegistration = () => new Promise(resolve => {
+    releaseAbortedRegistration = () => resolve(originalGetRegistration());
+  });
+  const controller = new AbortController();
+  const abortedCleanup = unsubscribeFromPush({ signal: controller.signal });
+  for (let attempt = 0; attempt < 50 && !releaseAbortedRegistration; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(typeof releaseAbortedRegistration, 'function');
+  controller.abort();
+  releaseAbortedRegistration();
+  assert.equal(await abortedCleanup, false);
+  assert.equal(unsubscribeCalled, unsubscribeCountBeforeDrop, 'Aborted logout cleanup skips local unsubscribe');
+  registrationApi.getRegistration = originalGetRegistration;
+
+  // A stale subscribe POST resolving after a newer unsubscribe must not restore the server record.
+  mockSubscription = subscription();
+  let releaseLatePost;
+  holdNextSubscriptionPost = new Promise(resolve => { releaseLatePost = resolve; });
+  const callsBeforeLatePost = calls.length;
+  const lateSubscribe = subscribeToPush();
+  for (let attempt = 0; attempt < 50 && !releaseLatePost; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(typeof releaseLatePost, 'function');
+  for (let attempt = 0; attempt < 50 && !calls.slice(callsBeforeLatePost).some(call => call.method === 'POST' && call.path === '/api/push/subscriptions'); attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.ok(calls.slice(callsBeforeLatePost).some(call => call.method === 'POST' && call.path === '/api/push/subscriptions'));
+  await unsubscribeFromPush();
+  releaseLatePost();
+  assert.equal(await lateSubscribe, null);
+  const racedCalls = calls.slice(callsBeforeLatePost).filter(call => call.path === '/api/push/subscriptions');
+  assert.deepEqual(racedCalls.map(call => call.method), ['POST', 'DELETE', 'DELETE']);
+  assert.equal(mockSubscription, null);
+
+  // Exercise the real session marker and API client across A's logout and B's login.
+  mockSubscription = subscription();
+  let releasePostFromA;
+  holdNextSubscriptionPost = new Promise(resolve => { releasePostFromA = resolve; });
+  const beforeAccountSwitch = calls.length;
+  const tokenA = loginToken;
+  const pendingFromA = subscribeToPush();
+  for (let attempt = 0; attempt < 50 && holdNextSubscriptionPost; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(holdNextSubscriptionPost, null, 'A has sent the POST');
+  await signOutSession();
+  assert.equal(session.getSnapshot().status, 'guest');
+  loginUserId = 'second-reader';
+  await signIn();
+  assert.equal(session.getSnapshot().user.id, 'second-reader');
+  assert.notEqual(loginToken, tokenA);
+  releasePostFromA();
+  assert.equal(await pendingFromA, null);
+  assert.equal(mockSubscription, null, 'B did not opt in and has no browser subscription');
+  const cleanupRequests = since(beforeAccountSwitch).filter(call => call.path === '/api/push/subscriptions');
+  assert.deepEqual(cleanupRequests.map(call => [call.method, call.authorization]), [
+    ['POST', `Bearer ${tokenA}`], ['DELETE', `Bearer ${tokenA}`],
+  ], 'No compensation runs as B');
   allowRegister = false;
 
   // An unconfigured push client reads as off and says so, without throwing from a status check.
