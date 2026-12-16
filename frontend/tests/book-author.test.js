@@ -37,8 +37,14 @@ test('Book Details links an author to the Discover author filter', { timeout: 60
   await session.authenticate('login', {});
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(h(MemoryRouter, { initialEntries: ['/books/book-id'] }, h(Routes, null, h(Route, { path: '/books/:id', element: h(BookDetails) }), h(Route, { path: '/', element: h('div') })), h(Location))));
+  const back = document.querySelector('.back-link');
+  assert.equal(back.getAttribute('href'), '/', 'direct book visits fall back to the discovery root');
   const author = document.querySelector('.detail-author .author-filter');
   assert.equal(author.textContent, 'Jane Austen');
   await act(async () => author.click());
   assert.equal(document.querySelector('#location').textContent, '?author=Jane%20Austen');
+  await act(async () => root.unmount());
+  root = createRoot(document.getElementById('root'));
+  await act(async () => root.render(h(MemoryRouter, { initialEntries: [{ pathname: '/books/book-id', state: { returnTo: '/?genre=biography&sort=publicationYear' } }] }, h(Routes, null, h(Route, { path: '/books/:id', element: h(BookDetails) }), h(Route, { path: '/', element: h('div') })), h(Location))));
+  assert.equal(document.querySelector('.back-link').getAttribute('href'), '/?genre=biography&sort=publicationYear', 'book details return to the stored filtered discovery URL');
 });

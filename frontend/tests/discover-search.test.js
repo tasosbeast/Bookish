@@ -45,7 +45,7 @@ test('Discover defaults to newest published and clearing search preserves explic
   const { createElement: h, act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { MemoryRouter, useLocation } = await import('react-router-dom');
-  function Location() { return h('output', { id: 'location' }, useLocation().search); }
+  function Location() { const location = useLocation(); return h('div', null, h('output', { id: 'location' }, location.search), h('output', { id: 'return-to' }, location.state?.returnTo ?? '')); }
   await session.authenticate('login', {});
   root = createRoot(document.getElementById('root'));
   await act(async () => root.render(h(MemoryRouter, { initialEntries: ['/'] }, h(Discover), h(Location))));
@@ -151,4 +151,7 @@ test('Discover defaults to newest published and clearing search preserves explic
   });
   assert.ok(paginatedBlurCalled, 'blur is called when searching from a paginated view');
   assert.equal(document.querySelector('#location').textContent, '?sort=publicationYear&order=asc&q=Mansfield', 'page param is reset on search');
+  const bookLink = document.querySelector('.book-card .cover-link');
+  await act(async () => bookLink.click());
+  assert.equal(document.querySelector('#return-to').textContent, '/?sort=publicationYear&order=asc&q=Mansfield', 'book navigation carries the current filtered discovery URL');
 });
