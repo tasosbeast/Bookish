@@ -23,6 +23,8 @@ export default function BookDetails() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const returnTo = location.state?.returnTo;
+  const backToDiscover = typeof returnTo === 'string' && (returnTo === '/' || returnTo.startsWith('/?')) ? returnTo : '/';
   const auth = useAuth();
   const [notice, setNotice] = useState('');
   const [removed, setRemoved] = useState({});
@@ -73,7 +75,7 @@ export default function BookDetails() {
   }, [location.hash, location.key, location.state, book.loading, personal.loading, auth.user, id, params, navigate, book.data]);
 
   if (book.loading && !book.data) return <div className="container page-space"><Loading /></div>;
-  if (book.error && !book.data) return <div className="container page-space"><Link className="back-link" to="/">← Back to discover</Link><ErrorNotice error={book.error} retry={book.reload} /></div>;
+  if (book.error && !book.data) return <div className="container page-space"><Link className="back-link" to={backToDiscover}>← Back to discover</Link><ErrorNotice error={book.error} retry={book.reload} /></div>;
   const data = book.data.data;
   const personalData = personal.data && {
     ...personal.data.data,
@@ -86,7 +88,7 @@ export default function BookDetails() {
   const bookStatus = book.loading ? 'Updating book and reviews…' : book.error ? 'Showing previously loaded book and reviews.' : null;
   const personalStatus = personal.loading ? 'Updating your reading data…' : personal.error && personalData ? 'Showing previously loaded reading data.' : null;
 
-  return <div className="container details-page"><Link className="back-link" to="/">← Back to discover</Link><ErrorNotice error={book.error} retry={book.reload} />{bookStatus && <p className="muted small" role="status" aria-live="polite">{bookStatus}</p>}<section className="book-detail-grid"><DetailCover key={data.id ?? data.isbn} book={data} /><div className="detail-copy"><p className="eyebrow">Between the covers</p><h1>{data.title}</h1><p className="detail-author">by <Link className="author-filter" to={`/?author=${encodeURIComponent(data.author)}`}>{data.author}</Link></p><Rating value={data.averageRating} count={data.ratingsCount} /><Genres genres={data.genres} /><p className="book-description">{data.description || 'There isn’t a description for this book yet.'}</p><dl className="book-facts">{data.publicationYear && <div><dt>Published</dt><dd>{data.publicationYear}</dd></div>}{data.isbn && <div><dt>ISBN</dt><dd>{data.isbn}</dd></div>}</dl>
+  return <div className="container details-page"><Link className="back-link" to={backToDiscover}>← Back to discover</Link><ErrorNotice error={book.error} retry={book.reload} />{bookStatus && <p className="muted small" role="status" aria-live="polite">{bookStatus}</p>}<section className="book-detail-grid"><DetailCover key={data.id ?? data.isbn} book={data} /><div className="detail-copy"><p className="eyebrow">Between the covers</p><h1>{data.title}</h1><p className="detail-author">by <Link className="author-filter" to={`/?author=${encodeURIComponent(data.author)}`}>{data.author}</Link></p><Rating value={data.averageRating} count={data.ratingsCount} /><Genres genres={data.genres} /><p className="book-description">{data.description || 'There isn’t a description for this book yet.'}</p><dl className="book-facts">{data.publicationYear && <div><dt>Published</dt><dd>{data.publicationYear}</dd></div>}{data.isbn && <div><dt>ISBN</dt><dd>{data.isbn}</dd></div>}</dl>
       {notice && <p className="success-notice" role="status"><Icon name="check" size={18} />{notice}</p>}
       {auth.user ? <><ErrorNotice error={personal.error} retry={personal.reload} />{personalStatus && <p className="muted small" role="status" aria-live="polite">{personalStatus}</p>}{personalData ? <ShelfForm key={`${id}-${auth.user.id}`} personal={personalData} onSaved={saved} onSaveStart={() => setNotice('')} /> : personal.loading ? <Loading /> : null}</> : <div className="join-note"><h2>Make it part of your story.</h2><p>Keep track of your reading and share your thoughts.</p><Link className="button" to={`/login?next=${encodeURIComponent(path)}`}>Log in to add this book <Icon name="arrow" size={17} /></Link></div>}
     </div></section>
