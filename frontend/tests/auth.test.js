@@ -253,6 +253,7 @@ test('forced sign-out drops local push state without treating explicit logout as
   await session.authenticate('login', { email: 'reader@example.com', password: 'fixture' });
   session.invalidate((await session.credentials()).token);
   assert.equal(session.getSnapshot().status, 'guest');
+  await session.withPushLock(() => {});
   assert.equal(drops, 2);
   await session.authenticate('login', { email: 'reader@example.com', password: 'fixture' });
   await session.logout();
@@ -515,8 +516,10 @@ test('another tab signing out drops the local subscription once', async () => {
   assert.equal(drops, 0);
   storageEvent({ key: 'bookish:session:/api' });
   assert.equal(idle.getSnapshot().status, 'guest');
+  await idle.withPushLock(() => {});
   assert.equal(drops, 1);
   storageEvent({ key: 'bookish:session:/api' });
+  await idle.withPushLock(() => {});
   assert.equal(drops, 1);
 });
 
