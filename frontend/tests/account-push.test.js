@@ -88,6 +88,13 @@ test('Account page: browser push notifications UI states and interactions', { ti
 
   await session.authenticate('login', {});
   root = createRoot(document.getElementById('root'));
+  const enabled = () => document.body.textContent.includes('Browser notifications are enabled on this device.');
+  const waitForUi = async predicate => {
+    for (let attempt = 0; attempt < 100 && !predicate(); attempt += 1) {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    }
+    assert.ok(predicate(), 'Account did not reach the expected state');
+  };
 
   // ==========================================
   // 1. Unsupported browser state
@@ -209,9 +216,14 @@ test('Account page: browser push notifications UI states and interactions', { ti
   ownedByCurrentUser = false;
   requestPermissionCalled = false;
   let subscribeMethodCalled = false;
+  const legacyReplacementEndpoint = `${testEndpoint}/legacy-replacement`;
+  unsubscribeCalled = false;
   mockPushManager.subscribe = async () => {
     subscribeMethodCalled = true;
-    return mockSubscription;
+    return (mockSubscription = {
+      endpoint: legacyReplacementEndpoint,
+      toJSON: () => ({ keys: { p256dh: 'mock-p256dh', auth: 'mock-auth' } }),
+    });
   };
 
   await act(async () => root.render(h(Account, { key: 'step3b' })));
@@ -232,21 +244,18 @@ test('Account page: browser push notifications UI states and interactions', { ti
   );
   assert.ok(enableBtnUnowned, 'Offers Enable notifications button for unowned subscription');
 
-  // Clicking Enable reuses the existing subscription without re-subscribing
-  await act(async () => {
-    enableBtnUnowned.click();
-    await new Promise(r => setTimeout(r, 15));
-  });
+  // Clicking Enable retires the unowned endpoint, never reassigns it.
+  await act(async () => { enableBtnUnowned.click(); });
+  await waitForUi(enabled);
 
   assert.equal(requestPermissionCalled, true, 'Clicking Enable requests permission');
-  assert.equal(subscribeMethodCalled, false, 'Reused existing browser subscription without calling pushManager.subscribe()');
-  assert.ok(
-    apiCalls.some(c => c.path === '/api/push/subscriptions' && c.method === 'POST'),
-    'Posted existing subscription to backend to reassign ownership'
-  );
+  assert.equal(unsubscribeCalled, true, 'Retired the legacy subscription');
+  assert.equal(subscribeMethodCalled, true, 'Requested a new subscription');
+  assert.deepEqual(apiCalls.filter(c => c.path === '/api/push/subscriptions' && c.method === 'POST')
+    .map(c => c.body.endpoint), [legacyReplacementEndpoint]);
   assert.ok(
     document.body.textContent.includes('Browser notifications are enabled on this device.'),
-    'UI becomes enabled after reassigning'
+    'UI becomes enabled after the replacement is registered'
   );
 
   // ==========================================
@@ -256,13 +265,15 @@ test('Account page: browser push notifications UI states and interactions', { ti
   ownedByCurrentUser = false;
   requestPermissionCalled = false;
   subscribeMethodCalled = false;
+  let newEndpoint = `${testEndpoint}/fresh`;
   mockPushManager.subscribe = async options => {
     subscribeMethodCalled = true;
+    const endpoint = newEndpoint;
     mockSubscription = {
-      endpoint: testEndpoint,
+      endpoint,
       options,
       toJSON: () => ({
-        endpoint: testEndpoint,
+        endpoint,
         keys: {
           p256dh: 'mock-p256dh',
           auth: 'mock-auth',
@@ -285,10 +296,8 @@ test('Account page: browser push notifications UI states and interactions', { ti
   );
   assert.ok(freshEnableBtn);
 
-  await act(async () => {
-    freshEnableBtn.click();
-    await new Promise(r => setTimeout(r, 15));
-  });
+  await act(async () => { freshEnableBtn.click(); });
+  await waitForUi(enabled);
 
   assert.equal(requestPermissionCalled, true, 'Clicking Enable notifications requested permission');
   assert.equal(subscribeMethodCalled, true, 'Called pushManager.subscribe when no existing subscription was present');
@@ -296,9 +305,9 @@ test('Account page: browser push notifications UI states and interactions', { ti
     apiCalls.some(c => c.path === '/api/push/public-key'),
     'Fetched VAPID public key from backend'
   );
-  const subCall = apiCalls.find(c => c.path === '/api/push/subscriptions' && c.method === 'POST');
+  const subCall = apiCalls.find(c => c.path === '/api/push/subscriptions' && c.method === 'POST' && c.body.endpoint === newEndpoint);
   assert.ok(subCall, 'Posted subscription to backend');
-  assert.equal(subCall.body.endpoint, testEndpoint);
+  assert.equal(subCall.body.endpoint, newEndpoint);
   assert.equal(subCall.body.keys.p256dh, 'mock-p256dh');
   assert.equal(subCall.body.keys.auth, 'mock-auth');
 
@@ -316,15 +325,13 @@ test('Account page: browser push notifications UI states and interactions', { ti
   // 7. Disable unsubscribes locally and removes backend subscription
   // ==========================================
   unsubscribeCalled = false;
-  await act(async () => {
-    disableBtn.click();
-    await new Promise(r => setTimeout(r, 15));
-  });
+  await act(async () => { disableBtn.click(); });
+  await waitForUi(() => document.body.textContent.includes('Get notified when someone sends you a friend request.'));
 
   assert.equal(unsubscribeCalled, true, 'Unsubscribed from PushManager locally');
   const unsubCall = apiCalls.find(c => c.path === '/api/push/subscriptions' && c.method === 'DELETE');
   assert.ok(unsubCall, 'Sent DELETE /api/push/subscriptions to backend');
-  assert.equal(unsubCall.body.endpoint, testEndpoint);
+  assert.equal(unsubCall.body.endpoint, newEndpoint);
 
   assert.ok(
     document.body.textContent.includes('Get notified when someone sends you a friend request.'),
@@ -339,9 +346,10 @@ test('Account page: browser push notifications UI states and interactions', { ti
   // the user can retry directly, without disabling a non-existent subscription.
   const { unsubscribeFromPush } = await server.ssrLoadModule('/src/lib/push.js');
   let releasePendingUnsubscribe;
+  const pendingEndpoint = `${testEndpoint}/pending`;
   mockSubscription = {
-    endpoint: testEndpoint,
-    toJSON: () => ({ endpoint: testEndpoint, keys: { p256dh: 'mock-p256dh', auth: 'mock-auth' } }),
+    endpoint: pendingEndpoint,
+    toJSON: () => ({ endpoint: pendingEndpoint, keys: { p256dh: 'mock-p256dh', auth: 'mock-auth' } }),
     unsubscribe: () => new Promise(resolve => {
       releasePendingUnsubscribe = () => { mockSubscription = null; resolve(true); };
     }),
@@ -363,11 +371,13 @@ test('Account page: browser push notifications UI states and interactions', { ti
   } finally {
     t.mock.timers.reset();
   }
+  await waitForUi(() => Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === 'Disable notifications' && !button.disabled));
   assert.ok(
     document.body.textContent.includes('A previous notification cleanup is still running. Notifications may be interrupted until it finishes.'),
     'Explains the timeout and that setup continues',
   );
   assert.ok(!document.body.textContent.includes('Browser notifications are enabled on this device.'), 'The UI does not claim delivery is confirmed');
+  assert.equal(apiCalls.some(c => c.method === 'POST' && c.path === '/api/push/subscriptions' && c.body.endpoint === pendingEndpoint), false);
   const disableWhileRecovering = Array.from(document.querySelectorAll('button')).find(
     button => button.textContent.trim() === 'Disable notifications',
   );
@@ -382,13 +392,15 @@ test('Account page: browser push notifications UI states and interactions', { ti
   assert.ok(document.body.textContent.includes('Notifications could not be restored. Choose Enable notifications to try again.'));
   assert.ok(!document.body.textContent.includes('Browser notifications are enabled on this device.'));
   mockPushManager.subscribe = normalSubscribe;
+  newEndpoint = `${testEndpoint}/replacement`;
   const retryAfterSettledButton = Array.from(document.querySelectorAll('button')).find(
     button => button.textContent.trim() === 'Enable notifications',
   );
   await act(async () => {
     retryAfterSettledButton.click();
   });
-  assert.ok(mockSubscription, 'Retry creates a browser subscription');
+  await waitForUi(enabled);
+  assert.equal(mockSubscription?.endpoint, newEndpoint, 'Retry creates a fresh browser subscription');
   assert.ok(!document.body.textContent.includes('Notifications could not be restored.'));
   assert.ok(
     document.body.textContent.includes('Browser notifications are enabled on this device.'),

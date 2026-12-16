@@ -17,7 +17,9 @@ async function fixture(t) {
   let next = 0;
   const records = new Map();
   const calls = [];
-  const state = { failPost: false, beforeSubscribe: async () => {}, beforePost: async () => {} };
+  const state = { publicKey: 'AQ', beforeSubscribe: async () => {}, beforePost: async () => {} };
+  const values = new Map();
+  const localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
   function makeSubscription(beforeRemove = async () => {}) {
     const sub = {
       endpoint: `https://push.example.com/${++next}`,
@@ -36,7 +38,7 @@ async function fixture(t) {
     async subscribe() { await state.beforeSubscribe(); return current ?? makeSubscription(); },
   } };
   for (const [key, value] of Object.entries({
-    window: { PushManager: class {}, Notification: {}, atob },
+    window: { PushManager: class {}, Notification: {}, atob, localStorage },
     navigator: { serviceWorker: {
       getRegistration: async () => registration,
       register: async () => registration,
@@ -51,21 +53,21 @@ async function fixture(t) {
       else delete globalThis[key];
     });
   }
-  push.configurePushClient(async (path, { method, body, beforeSend } = {}) => {
+  push.configurePushClient(async (path, { method, body, prepareSend, beforeSend } = {}) => {
+    await prepareSend?.();
     beforeSend?.();
     const actor = owner;
-    if (path === '/push/public-key') return { data: { publicKey: 'AQ' } };
+    if (path === '/push/public-key') return { data: { publicKey: state.publicKey } };
     if (path.endsWith('/status')) return { data: { subscribed: records.get(body.endpoint) === actor } };
     calls.push({ actor, method, endpoint: body.endpoint });
     if (method === 'POST') {
       await state.beforePost();
-      if (state.failPost) throw new Error('registration failed');
       records.set(body.endpoint, actor);
     } else if (records.get(body.endpoint) === actor) records.delete(body.endpoint);
   }, () => {
     const account = owner;
-    return () => owner === account;
-  });
+    return Object.assign(() => owner === account, { scope: account });
+  }, { withLock: async work => work() });
   return { ...push, state, records, calls, makeSubscription, current: () => current, changeAccount: id => { owner = id; } };
 }
 
@@ -88,9 +90,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 test('a failed enable does not cause a late browser cleanup to silently enable push', async t => {
   const f = await fixture(t);
   const { cleanup, gate, enable } = await startLateDrop(f, t);
-  f.state.failPost = true;
-  await assert.rejects(enable(), /registration failed/);
-  f.state.failPost = false;
+  f.state.publicKey = null;
+  await assert.rejects(enable(), /currently unavailable/);
+  f.state.publicKey = 'AQ';
   gate.resolve();
   await cleanup;
   await flush();
@@ -134,7 +136,6 @@ test('server registration completing during repair is removed after a same-accou
 
 test('late completion never compensates with the next account credentials', async t => {
   const f = await fixture(t);
-  f.makeSubscription();
   const started = deferred();
   const finish = deferred();
   f.state.beforePost = async () => { started.resolve(); await finish.promise; };
@@ -161,42 +162,45 @@ test('a failed recovery reports a retryable failure to the original caller', asy
   assert.deepEqual(failures, ['push service unavailable']);
 });
 
-test('a late registration from A does not replace B as final owner of a shared endpoint', async t => {
+test('a late registration from A cannot touch B’s replacement even in the same tab', { timeout: 2000 }, async t => {
   const f = await fixture(t);
-  const subscription = f.makeSubscription();
   const started = deferred();
   const finish = deferred();
   f.state.beforePost = async () => { started.resolve(); await finish.promise; };
   const enableA = f.subscribeToPush();
   await started.promise;
+  const subscription = f.current();
   f.changeAccount('reader-b');
   f.state.beforePost = async () => {};
-  await f.subscribeToPush();
-  assert.equal(f.records.get(subscription.endpoint), 'reader-b');
+  const replacement = await f.subscribeToPush();
+  assert.notEqual(replacement.endpoint, subscription.endpoint);
+  assert.equal(f.records.get(replacement.endpoint), 'reader-b');
   finish.resolve();
   assert.equal(await enableA, null);
   await flush();
-  assert.equal(f.current(), subscription);
-  assert.equal(f.records.get(subscription.endpoint), 'reader-b');
+  assert.equal(f.current(), replacement);
+  assert.equal(f.records.get(replacement.endpoint), 'reader-b');
+  assert.equal(f.records.get(subscription.endpoint), 'reader-a');
   assert.ok(f.calls.every(call => call.method === 'POST'));
 });
 
-test('a late cleanup and a second enable do not duplicate the active enable write', async t => {
+test('a late cleanup and a second enable do not duplicate the active enable write', { timeout: 2000 }, async t => {
   const f = await fixture(t);
   const { cleanup, gate, enable } = await startLateDrop(f, t);
-  const started = deferred();
+  const started = Promise.withResolvers();
   const finish = deferred();
   f.state.beforePost = async () => { started.resolve(); await finish.promise; };
-  const first = enable();
-  await started.promise;
+  t.after(() => { gate.resolve(); finish.resolve(); });
+  const first = enable({ onRecoveryError: error => started.reject(new Error(`Recovery failed for ${f.current()?.endpoint}`, { cause: error })) });
   const second = f.subscribeToPush();
-  gate.resolve();
-  await flush();
-  assert.equal(f.calls.length, 1, 'No competing POST before the foreground write completes');
-  finish.resolve();
   assert.equal(await second, await first);
+  assert.equal(f.calls.length, 0, 'No enable ever registers the doomed endpoint');
+  gate.resolve();
+  await started.promise;
+  assert.equal(f.calls.length, 1, 'No competing POST while the replacement write is active');
+  finish.resolve();
   await cleanup;
-  assert.equal(f.calls.length, 2, 'One foreground write and one necessary replacement write');
+  assert.equal(f.calls.length, 1, 'Only the replacement endpoint needs a write');
   assert.equal(f.records.get(f.current().endpoint), 'reader-a');
 });
 
@@ -219,3 +223,65 @@ test('API pre-send guard runs after credential lookup, before any network write'
   await assert.rejects(request, { name: 'AbortError' });
   assert.equal(sends, 0);
 });
+
+test('API does not send while an async pre-send guard is unresolved', async () => {
+  const started = deferred();
+  const release = deferred();
+  const controller = new AbortController();
+  let sends = 0;
+  const api = createApi({
+    baseUrl: '/api',
+    session: { credentials: async () => ({ token: 'test-token', marker: 'reader' }), accountUnchanged: () => true },
+    fetcher: async () => { sends += 1; return Response.json({}); },
+  });
+  const outcome = api('/push/subscriptions', {
+    method: 'POST', auth: 'required', signal: controller.signal,
+    beforeSend: () => { started.resolve(); return release.promise; },
+  }).catch(error => error);
+  await started.promise;
+  controller.abort();
+  release.resolve();
+  assert.equal((await outcome)?.name, 'AbortError');
+  assert.equal(sends, 0);
+});
+
+for (const phase of ['public key', 'credentials']) {
+  test(`push enable cannot send an endpoint tombstoned while awaiting ${phase}`, { timeout: 2000 }, async t => {
+    const f = await fixture(t);
+    const old = f.makeSubscription();
+    const started = deferred();
+    const release = deferred();
+    const values = new Map();
+    window.localStorage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+    const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(old.endpoint))).toString('hex');
+    values.set(`bookish:push:bound-endpoint:${hash}`, 'reader-a');
+    const sent = [];
+    let wait = true;
+    const delay = async boundary => {
+      if (wait && boundary === phase) { started.resolve(); await release.promise; }
+    };
+    const session = {
+      credentials: async () => { await delay('credentials'); return { token: 'test-token', marker: 'reader' }; },
+      accountUnchanged: () => true,
+      withPushLock: async work => work(),
+    };
+    const api = createApi({ baseUrl: '/api', session, fetcher: async (url, options) => {
+      if (url.endsWith('/public-key')) { await delay('public key'); return Response.json({ data: { publicKey: 'AQ' } }); }
+      sent.push(JSON.parse(options.body).endpoint);
+      return Response.json({});
+    } });
+    f.configurePushClient(api);
+    const outcome = f.subscribeToPush().catch(error => error);
+    await started.promise;
+    values.set(`bookish:push:removed-endpoint:${hash}`, '1');
+    wait = false;
+    release.resolve();
+
+    assert.match((await outcome)?.message ?? '', /removing this browser subscription/);
+    assert.deepEqual(sent, []);
+    await old.unsubscribe();
+    const replacement = await f.subscribeToPush();
+    assert.notEqual(replacement.endpoint, old.endpoint);
+    assert.deepEqual(sent, [replacement.endpoint]);
+  });
+}

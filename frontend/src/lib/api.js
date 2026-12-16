@@ -8,8 +8,9 @@ try { storage = window.localStorage; } catch { /* Auth fails closed when coordin
 export const session = createSession({ baseUrl, locks: navigator.locks, storage,
   channel: typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(`bookish-auth:${baseUrl}`) : null,
   listenStorage: fn => { window.addEventListener('storage', fn); return () => window.removeEventListener('storage', fn); },
-  beforeLogout: ({ signal } = {}) => unsubscribeFromPush({ signal }),
-  onSignedOut: () => dropBrowserPushSubscription(),
+  listenOnline: fn => { window.addEventListener('online', fn); return () => window.removeEventListener('online', fn); },
+  beforeLogout: unsubscribeFromPush,
+  onSignedOut: dropBrowserPushSubscription,
 });
 export const api = createApi({ baseUrl, session });
-configurePushClient(api, session.captureAccount);
+configurePushClient(api, session.captureAccount, { withLock: session.withPushLock, captureGuest: session.captureGuest });

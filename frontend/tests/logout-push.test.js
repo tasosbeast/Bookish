@@ -48,7 +48,8 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   let unsubscribeError = null;
   let permissionRequests = 0;
   let subscriptionGate = null;
-  let nextSubscriptionEndpoint = endpoint;
+  let nextSubscriptionEndpoint = `${endpoint}/enabled`;
+  let issuedEndpoints = 0;
   let holdNextSubscriptionPost = null;
   let loginUserId = 'user-logout-push';
   let accessExpiresIn = 900;
@@ -63,7 +64,8 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     return `header.${btoa(JSON.stringify({ sub: loginUserId, exp: expSeconds }))}.signature`;
   }
 
-  function subscription(subscriptionEndpoint = endpoint) {
+  // A fresh browser subscription has a new endpoint, not the one already removed.
+  function subscription(subscriptionEndpoint = `${endpoint}/${++issuedEndpoints}`) {
     return {
       endpoint: subscriptionEndpoint,
       toJSON: () => ({ endpoint: subscriptionEndpoint, keys: { p256dh: 'p256dh', auth: 'auth' } }),
@@ -226,7 +228,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
 
   // Active subscription: header sign-out removes it in the browser and on the server first.
   installPushSupport();
-  mockSubscription = subscription();
+  mockSubscription = subscription(endpoint);
   dom.window.Notification.permission = 'denied';
   await signIn();
   const token = (await session.credentials()).token;
@@ -439,7 +441,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   assert.equal(unsubscribeCalled, 1, 'Forced sign-out unsubscribed in the browser');
   assert.equal(since(forcedStart).some(call => call.path === '/api/push/subscriptions'), false);
 
-  // Another account taking over during the delete still signs this browser out.
+  // Another account taking over during the delete supersedes the older logout.
   installPushSupport();
   await signIn();
   mockSubscription = subscription();
@@ -455,11 +457,10 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     changeSessionOnDelete = false;
   }
   assert.ok(changedWarnings.some(line => line.includes('Your account changed')));
-  assert.equal(unsubscribeCalled, 1);
+  assert.equal(unsubscribeCalled, 0, 'The older logout does not remove the shared browser endpoint');
   assert.ok(since(changedStart).some(call => call.path === '/api/push/subscriptions' && call.method === 'DELETE'));
-  assert.ok(since(changedStart).some(call => call.path === '/api/auth/logout'));
-  assert.equal(session.getSnapshot().status, 'guest');
-  assert.equal((await session.credentials()).token, null);
+  assert.equal(since(changedStart).some(call => call.path === '/api/auth/logout'), false);
+  assert.equal(window.localStorage.getItem('bookish:session:http://localhost:3000/api'), JSON.stringify({ id: 'other-reader', signedOut: false }));
 
   // A settled unsubscribe is awaited before a replacement is created.
   const {
@@ -588,7 +589,8 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   registrationApi.getRegistration = originalGetRegistration;
 
   // A stale subscribe POST resolving after a newer unsubscribe must not restore the server record.
-  mockSubscription = subscription();
+  mockSubscription = null;
+  nextSubscriptionEndpoint = `${endpoint}/late-post`;
   let releaseLatePost;
   holdNextSubscriptionPost = new Promise(resolve => { releaseLatePost = resolve; });
   const callsBeforeLatePost = calls.length;
@@ -609,7 +611,8 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   assert.equal(mockSubscription, null);
 
   // Exercise the real session marker and API client across A's logout and B's login.
-  mockSubscription = subscription();
+  mockSubscription = null;
+  nextSubscriptionEndpoint = `${endpoint}/account-switch`;
   let releasePostFromA;
   holdNextSubscriptionPost = new Promise(resolve => { releasePostFromA = resolve; });
   const beforeAccountSwitch = calls.length;
@@ -639,7 +642,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   const unconfiguredWarnings = [];
   console.warn = (...args) => unconfiguredWarnings.push(args.map(String).join(' '));
   try {
-    assert.equal(await checkSubscriptionStatus(endpoint), false);
+    assert.equal(await checkSubscriptionStatus(`${endpoint}/unconfigured`), false);
     assert.ok(unconfiguredWarnings.some(line => line.includes('not configured')));
     await assert.rejects(subscribeToPush(), /currently unavailable/);
   } finally {
