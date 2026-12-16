@@ -875,6 +875,7 @@ test('a successful request confirms only the sign-out it dispatched, not a newer
   finish.resolve();
   await Promise.all([unconfirmed, latest]);
 
+  assert.equal(first.getSnapshot().logoutError, null, 'the older 204 does not warn for the newer intent');
   assert.equal(env.logoutCalls.length, 1);
   assert.equal(env.cookie, null);
   const reopened = env.make();
@@ -886,6 +887,92 @@ test('a successful request confirms only the sign-out it dispatched, not a newer
   assert.equal(marker.id, 'newer-intent');
   assert.equal(marker.logoutConfirmed, true);
   assert.equal(reopened.getSnapshot().status, 'guest');
+});
+
+for (const outcome of ['success', 'failure']) {
+  test(`a late logout ${outcome} only reports an actual unconfirmed revocation`, { timeout: 2000 }, async t => {
+    const request = Promise.withResolvers();
+    const env = environment({ beforeLogoutRequest: () => request.promise });
+    const tab = env.make({ logoutLockWaitMs: 0 });
+    t.after(() => { request.resolve(); tab.destroy(); });
+    await tab.authenticate('login', { user: 'first-reader' });
+    await tab.logout();
+    assert.equal(tab.getSnapshot().status, 'guest');
+    assert.equal(tab.getSnapshot().logoutError ?? null, null);
+    assert.equal(env.logoutCalls.length, 1);
+    assert.equal(env.cookie, 'first-reader');
+
+    if (outcome === 'failure') request.reject(new TypeError('offline'));
+    else request.resolve();
+    await env.flush();
+    assert.equal(tab.getSnapshot().logoutError?.code ?? null, outcome === 'failure' ? 'LOGOUT_UNCONFIRMED' : null);
+    assert.equal(env.cookie, outcome === 'failure' ? 'first-reader' : null);
+    if (outcome === 'failure') {
+      await tab.authenticate('login', { user: 'first-reader' });
+      assert.equal(tab.getSnapshot().status, 'authenticated');
+      assert.equal(tab.getSnapshot().logoutError, null, 'even a new login by the same reader clears the old warning');
+    }
+  });
+}
+
+test('a stale late failure cannot warn for a newer logout intent in the same login scope', { timeout: 2000 }, async t => {
+  const request = Promise.withResolvers();
+  const env = environment({ beforeLogoutRequest: () => request.promise });
+  const first = env.make({ logoutLockWaitMs: 0 }), next = env.make({ logoutLockWaitMs: 0 });
+  t.after(() => { request.resolve(); first.destroy(); next.destroy(); });
+  await first.authenticate('login', { user: 'first-reader' });
+  await first.logout();
+  await next.logout();
+  // The first tab is still guest and has received no storage events.
+  request.reject(new TypeError('offline'));
+  await env.flush();
+  assert.equal(env.logoutCalls.length, 2);
+  assert.equal(first.getSnapshot().status, 'guest');
+  assert.equal(first.getSnapshot().logoutError ?? null, null);
+  assert.equal(next.getSnapshot().logoutError?.code, 'LOGOUT_UNCONFIRMED');
+});
+
+test('an adopted logout intent warns only in its owner tab until cross-tab recovery confirms it', { timeout: 2000 }, async t => {
+  const cleanup = Promise.withResolvers(), started = Promise.withResolvers();
+  const env = environment();
+  let storageChanged;
+  const owner = env.make({ logoutLockWaitMs: 0, listenStorage: handler => { storageChanged = handler; return () => {}; } });
+  const other = env.make({ logoutLockWaitMs: 0, beforeLogout: () => { started.resolve(); return cleanup.promise; } });
+  const held = Promise.withResolvers();
+  t.after(() => { held.resolve(); cleanup.resolve(); owner.destroy(); other.destroy(); });
+  await owner.authenticate('login', { user: 'first-reader' });
+  await other.initialize();
+  const adopting = other.logout();
+  await started.promise;
+  const blocking = env.locks.request(key, lockOptions, () => held.promise);
+  await owner.logout();
+  cleanup.resolve();
+  await adopting;
+  env.setOffline(true);
+  held.resolve();
+  await blocking;
+  await env.flush();
+  assert.equal(env.logoutCalls.length, 2);
+  assert.equal(owner.getSnapshot().logoutError?.code, 'LOGOUT_UNCONFIRMED');
+  assert.equal(other.getSnapshot().logoutError ?? null, null);
+
+  let reconnect;
+  const recovery = env.make({ listenOnline: handler => { reconnect = handler; return () => {}; } });
+  t.after(() => recovery.destroy());
+  const notice = owner.getSnapshot().logoutError;
+  await recovery.initialize();
+  await env.flush();
+  assert.equal(env.logoutCalls.length, 3);
+  assert.equal(recovery.getSnapshot().logoutError ?? null, null);
+  assert.equal(owner.getSnapshot().logoutError, notice, 'a failed recovery does not repeat the notice');
+  env.setOffline(false);
+  reconnect();
+  await env.flush();
+  storageChanged({ key });
+  assert.equal(env.logoutCalls.length, 4);
+  assert.equal(env.cookie, null);
+  assert.equal(owner.getSnapshot().status, 'guest');
+  assert.equal(owner.getSnapshot().logoutError ?? null, null);
 });
 
 test('an offline reopen stays guest and a reconnect retries revocation', async () => {
