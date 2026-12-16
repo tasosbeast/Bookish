@@ -40,6 +40,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   const nativeFetch = globalThis.fetch;
 
   const calls = [];
+  const sessionKey = 'bookish:session:http://localhost:3000/api';
   const endpoint = 'https://push.example.com/sub/logout-test';
   let refreshAllowed = false;
   let deleteStatus = 200;
@@ -151,13 +152,8 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     }
     if (url.pathname === '/api/push/subscriptions' && method === 'DELETE') {
       if (changeSessionOnDelete) {
-        let storageKey = null;
-        for (let index = 0; index < dom.window.localStorage.length; index += 1) {
-          const item = dom.window.localStorage.key(index);
-          if (item?.startsWith('bookish:session:')) storageKey = item;
-        }
-        if (!storageKey) throw new Error('missing session marker');
-        dom.window.localStorage.setItem(storageKey, JSON.stringify({ id: 'other-reader', signedOut: false }));
+        assert.ok(dom.window.localStorage.getItem(sessionKey), 'The current account has a stored marker');
+        dom.window.localStorage.setItem(sessionKey, JSON.stringify({ id: 'other-reader', signedOut: false }));
       }
       if (deleteStatus !== 200) {
         return Response.json({ error: { code: 'SERVER_ERROR', message: 'delete failed' } }, { status: deleteStatus });
@@ -347,8 +343,10 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   const delayedSignOut = Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Sign out');
   assert.ok(delayedSignOut, 'Header offers Sign out before the delayed confirmation');
   const nativeSetTimeout = globalThis.setTimeout;
-  const logoutWarnings = [];
-  console.warn = (...args) => logoutWarnings.push(args.map(String).join(' '));
+  const logout = session.logout;
+  let localLogout;
+  session.logout = (...args) => (localLogout = logout(...args));
+  console.warn = () => {};
   globalThis.setTimeout = (callback, delay, ...args) => nativeSetTimeout(callback, delay === 10000 ? 5 : delay, ...args);
   holdNextLock = true;
   const delayedStart = calls.length;
@@ -357,26 +355,25 @@ test('logout removes the push subscription without blocking sign-out', { timeout
     assert.equal(session.getSnapshot().status, 'guest', 'This device is signed out before the server request can start');
     assert.ok(document.body.textContent.includes('Log in'), 'Signed-out navigation appears while the server request is pending');
     assert.equal(document.querySelector('.error-notice'), null, 'No warning appears before the server confirmation fails');
-    await act(async () => {
-      for (let attempt = 0; attempt < 50 && !logoutWarnings.some(line => line.includes('this device is already signed out')); attempt += 1) {
-        await new Promise(resolve => nativeSetTimeout(resolve, 1));
-      }
-    });
-    assert.ok(logoutWarnings.some(line => line.includes('this device is already signed out')), 'Local sign-out returns while server confirmation is delayed');
-    assert.equal(document.querySelector('.error-notice'), null, 'A pending server confirmation is not presented as success or failure');
+    assert.ok(localLogout, 'The header invoked logout');
+    await act(async () => { await localLogout; });
+    assert.equal(since(delayedStart).some(call => call.path === '/api/auth/logout'), false, 'Local logout resolves before the server request starts');
+    assert.equal(document.querySelector('.error-notice'), null, 'Pending server confirmation is not a failure');
     globalThis.setTimeout = nativeSetTimeout;
-    const release = releaseBlockedLock;
+    await act(async () => { releaseBlockedLock(); });
     releaseBlockedLock = null;
-    release?.();
-    await act(async () => {
-      for (let attempt = 0; attempt < 50 && !document.body.textContent.includes('You are signed out on this device, but server sign-out could not be confirmed.'); attempt += 1) {
-        await new Promise(resolve => nativeSetTimeout(resolve, 1));
-      }
-    });
-    assert.equal(document.body.textContent.includes('You are signed out on this device, but server sign-out could not be confirmed.'), true);
+    assert.match(document.querySelector('.error-notice')?.textContent ?? '', /You are signed out on this device, but server sign-out could not be confirmed\./);
     assert.equal(session.getSnapshot().status, 'guest');
     assert.ok(since(delayedStart).some(call => call.path === '/api/auth/logout'), 'The delayed server sign-out request was attempted');
+
+    logoutStatus = 204;
+    const reconnectStart = calls.length;
+    await act(async () => { window.dispatchEvent(new window.Event('online')); });
+    assert.equal(since(reconnectStart).filter(call => call.path === '/api/auth/logout').length, 1);
+    assert.equal(session.getSnapshot().status, 'guest');
+    assert.equal(document.querySelector('.error-notice')?.textContent ?? null, null, 'Successful reconnect recovery clears the warning without a new login');
   } finally {
+    session.logout = logout;
     globalThis.setTimeout = nativeSetTimeout;
     console.warn = originalWarn;
     const release = releaseBlockedLock;
@@ -460,7 +457,7 @@ test('logout removes the push subscription without blocking sign-out', { timeout
   assert.equal(unsubscribeCalled, 0, 'The older logout does not remove the shared browser endpoint');
   assert.ok(since(changedStart).some(call => call.path === '/api/push/subscriptions' && call.method === 'DELETE'));
   assert.equal(since(changedStart).some(call => call.path === '/api/auth/logout'), false);
-  assert.equal(window.localStorage.getItem('bookish:session:http://localhost:3000/api'), JSON.stringify({ id: 'other-reader', signedOut: false }));
+  assert.equal(window.localStorage.getItem(sessionKey), JSON.stringify({ id: 'other-reader', signedOut: false }));
 
   // A settled unsubscribe is awaited before a replacement is created.
   const {

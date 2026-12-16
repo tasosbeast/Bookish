@@ -13,19 +13,13 @@ function BrandWordmark({ className }) {
 export default function Layout() {
   const auth = useAuth();
   const location = useLocation();
-  const [logoutError, setLogoutError] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
-  useEffect(() => { if (auth.user) setLogoutError(null); }, [auth.user]);
   async function logout() {
-    setBusy(true); setLogoutError(null);
-    try {
-      await session.logout({
-        onUnconfirmed: error => {
-          if (session.getSnapshot().status === 'guest') setLogoutError(error);
-        },
-      });
-    } catch (error) { setLogoutError(error); } finally { setBusy(false); }
+    setBusy(true);
+    try { await session.logout(); }
+    catch { /* The session publishes errors that still apply to this view. */ }
+    finally { setBusy(false); }
   }
   return <div className="app-shell">
     <a href="#main" className="skip-link">Skip to content</a>
@@ -38,7 +32,7 @@ export default function Layout() {
         <button className="text-button" disabled={busy} onClick={logout}>{busy ? 'Signing out…' : 'Sign out'}</button>
       </> : <><Link className="login-link" to="/login">Log in</Link><Link className="button compact" to="/signup">Join Bookish</Link></>}</div>
     </div></header>
-    {(auth.error || logoutError) && <div className="container pt-4"><ErrorNotice error={logoutError || auth.error} retry={auth.error ? () => session.refresh().catch(() => {}) : undefined} /></div>}
+    {(auth.error || auth.logoutError) && <div className="container pt-4"><ErrorNotice error={auth.logoutError || auth.error} retry={auth.error ? () => session.refresh().catch(() => {}) : undefined} /></div>}
     <main id="main" tabIndex={-1}><Outlet /></main>
     <footer className="site-footer container"><BrandWordmark className="footer-brand" /><span>A home for your next chapter.</span><span className="footer-note">Book metadata and covers: <a href="https://openlibrary.org/">Open Library</a></span><span className="footer-note"><a href={feedbackUrl} target="_blank" rel="noopener noreferrer">Send feedback</a></span><Link className="footer-copyright" to="/copyright">Copyright / Report a cover</Link></footer>
   </div>;

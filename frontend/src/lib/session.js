@@ -31,7 +31,7 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
   let accountGeneration = 0;
   let logoutVersion = 0;
   let initialized = false;
-  let state = { status: 'restoring', user: null, error: null, version: 0 };
+  let state = { status: 'restoring', user: null, error: null, logoutError: null, version: 0 };
   const listeners = new Set();
   const emit = (next) => { state = { ...state, ...next, version: state.version + 1 }; listeners.forEach(fn => fn()); };
   const readPublished = () => JSON.parse(storage.getItem(key) ?? 'null');
@@ -64,13 +64,13 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
     try { if (typeof onSignedOut === 'function') void Promise.resolve(onSignedOut(options)).catch(() => {}); }
     catch { /* Browser push cleanup is best-effort. */ }
   };
-  const clear = (status = 'guest', error = null, { signedOut, lockHeld = false, explicit = false } = {}) => {
+  const clear = (status = 'guest', error = null, { signedOut, lockHeld = false, explicit = false, logoutError = null } = {}) => {
     // Authenticated invalidate/refresh 401, and a revoked session discovered while restoring.
     // Network and 5xx failures do not come through here, so they do not drop push state.
     const ended = status === 'guest' && (state.status === 'authenticated' || state.status === 'restoring');
     const observed = marker;
     if (status === 'guest') localGeneration += 1;
-    token = null; expiresAt = 0; emit({ status, user: null, error });
+    token = null; expiresAt = 0; emit({ status, user: null, error, logoutError });
     // A new signed-out marker invalidates the previous lookup even if we were
     // already guest. It needs its own guarded cleanup, not just a guest transition.
     const alreadyCleaning = [...logoutCleanups].some(cleanup => sameMarker(cleanup.marker, observed));
@@ -106,7 +106,7 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
     // JWT exp is used only to schedule refresh; the server still verifies the token.
     try { expiresAt = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; }
     catch { expiresAt = now() + result.expiresIn * 1000; }
-    emit({ status: 'authenticated', user, error: null });
+    emit({ status: 'authenticated', user, error: null, logoutError: null });
   }
   function publish(next) {
     storage.setItem(key, JSON.stringify(next));
@@ -114,6 +114,9 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
   }
   function notifyMarkerChange(next) {
     try { channel?.postMessage(next); } catch { /* Storage is authoritative. */ }
+  }
+  function clearConfirmedLogoutError(next) {
+    if (state.logoutError && next?.logoutConfirmed === true && sameMarker(next, marker)) emit({ logoutError: null });
   }
   function sync(lockHeld = false) {
     if (!storage) return;
@@ -123,7 +126,7 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
       accountGeneration += 1;
       if (next?.signedOut) clear('guest', null, { signedOut: next, lockHeld });
       else { localGeneration += 1; clear('restoring'); }
-    }
+    } else clearConfirmedLogoutError(next);
   }
   function refresh(rejectedToken, signal) {
     // A caller's abort signal only stops that caller waiting. Aborting the shared
@@ -209,7 +212,9 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
         requestSignal.throwIfAborted();
         // A 204 confirms this intent only. A later one remains recoverable.
         if (!sameMarker(current, readMarker())) throw new Error('A newer sign-out is still pending');
-        publish({ id: current.id, signedOut: true, logoutConfirmed: true, accountMarker: scope });
+        const confirmed = { id: current.id, signedOut: true, logoutConfirmed: true, accountMarker: scope };
+        publish(confirmed);
+        clearConfirmedLogoutError(confirmed);
         return 'confirmed';
       } finally {
         clearTimeout(timer);
@@ -315,15 +320,14 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
       pending.then(value => finish(resolve, value), error => finish(reject, error));
     });
   }
-  async function logout({ onUnconfirmed } = {}) {
+  async function logout() {
     let published, startedWith;
     const generation = accountGeneration;
     try {
       published = readPublished();
       startedWith = state.status === 'authenticated' ? marker : (readIntent(published) ?? published);
     } catch (error) {
-      endLocalSession();
-      throw logoutUnconfirmed(error);
+      throw endUnconfirmedLogout(error);
     }
     const scope = startedWith?.signedOut ? accountScope(published) : accountScope(startedWith);
     const canRemove = () => !lifetime.signal.aborted && generation === accountGeneration && sameMarker(startedWith, readMarker());
@@ -344,6 +348,8 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
     // Another tab (or a new login here) may have replaced this account during cleanup.
     // Drop local credentials before waiting for the auth lock. Leave an
     // account-scoped intent so a closed tab's logout can still be recovered.
+    const previous = marker;
+    let ownedIntent;
     try {
       if (lifetime.signal.aborted) return;
       const latestPublished = readPublished();
@@ -352,18 +358,33 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
       if (generation === accountGeneration && sameMarker(startedWith, latest)) {
         const intent = { id: makeId(), signedOut: true };
         storage.setItem(intentKey(latestPublished), JSON.stringify(intent));
-        marker = intent;
+        marker = ownedIntent = intent;
       } else if (latest?.signedOut) {
         // Same login scope, newer logout: adopt it instead of returning false
         // success or overwriting its marker. It may have lost its owner tab.
         marker = latest;
       } else throw new Error('The local session changed during sign-out');
     } catch (error) {
-      endLocalSession();
-      throw logoutUnconfirmed(error);
+      throw endUnconfirmedLogout(error);
     }
-    endLocalSession();
+    endLocalSession(sameMarker(previous, marker) ? state.logoutError : null);
     notifyMarkerChange(marker);
+    const reportFailure = error => {
+      const notice = logoutUnconfirmed(error);
+      // Older attempts may help revoke a newer intent, but only its writer
+      // can show a notice. Read storage even if this tab is already guest.
+      if (ownedIntent && !lifetime.signal.aborted && generation === accountGeneration &&
+          state.status === 'guest' && sameMarker(ownedIntent, marker)) {
+        try {
+          const currentPublished = readPublished();
+          const current = readIntent(currentPublished) ?? currentPublished;
+          if (accountScope(currentPublished) === scope && pendingRevocation(current) && sameMarker(ownedIntent, current)) {
+            emit({ logoutError: notice });
+          }
+        } catch { /* Cannot verify that this intent still owns the warning. */ }
+      }
+      return notice;
+    };
     const finished = revokeLogout(scope).then(
       status => ({ status }),
       error => ({ status: 'unconfirmed', error }),
@@ -375,18 +396,23 @@ export function createSession({ baseUrl, fetcher = fetch, locks, storage, channe
       if (outcome === 'timeout') {
         console.warn('[session] Sign-out is waiting on another request; this device is already signed out');
         void finished.then(result => {
-          if (result.status === 'unconfirmed') onUnconfirmed?.(logoutUnconfirmed(result.error));
+          if (result.status === 'unconfirmed') reportFailure(result.error);
         });
         return;
       }
-      if (outcome.status === 'unconfirmed') throw logoutUnconfirmed(outcome.error);
+      if (outcome.status === 'unconfirmed') throw reportFailure(outcome.error);
     } finally { clearTimeout(timer); }
   }
-  function endLocalSession() {
+  function endUnconfirmedLogout(error) {
+    const notice = logoutUnconfirmed(error);
+    endLocalSession(notice);
+    return notice;
+  }
+  function endLocalSession(logoutError = null) {
     logoutVersion += 1;
     refreshController?.abort();
     initialized = true;
-    clear('guest', null, { explicit: true });
+    clear('guest', null, { explicit: true, logoutError });
   }
   async function credentials(options) {
     const signal = options?.signal;
