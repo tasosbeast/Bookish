@@ -1,0 +1,129 @@
+name: Release catalog QA
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/release-catalog-qa.yml
+      - tests/integration/release-catalog.test.js
+      - tests/setup.js
+      - scripts/catalog/release-catalog.js
+      - scripts/import-catalog.js
+      - scripts/catalog/import.js
+      - scripts/catalog/contracts.js
+      - src/lib/transaction.js
+      - src/lib/prisma.js
+      - src/config/env.js
+      - tests/ci/catalog-import-cli.test.js
+      - prisma/**
+      - package.json
+      - package-lock.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-catalog-qa:
+    name: Synthetic catalog and release QA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://bookish_import_qa:ci-only-not-secret@127.0.0.1:5432/bookish_import_qa_test
+      TEST_DATABASE_URL: postgresql://bookish_import_qa:ci-only-not-secret@127.0.0.1:5432/bookish_import_qa_test
+      NODE_ENV: test
+      BOOKISH_CATALOG_IMPORT_CLI_QA: "1"
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_DB: bookish_import_qa_test
+          POSTGRES_USER: bookish_import_qa
+          POSTGRES_PASSWORD: ci-only-not-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bookish_import_qa -d bookish_import_qa_test"
+          --tmpfs /var/lib/postgresql/data:rw,noexec,nosuid,size=512m
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Check out the candidate head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.12.0
+
+      - name: Verify the PR is based on current main
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          current_main="$(git rev-parse origin/main)"
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            test "$PR_BASE_SHA" = "$current_main"
+            base_sha="$PR_BASE_SHA"
+          else
+            base_sha="$current_main"
+          fi
+          test "$(git merge-base HEAD "$base_sha")" = "$base_sha"
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Guard the disposable database identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { Client } from 'pg';
+
+          const expected = {
+            host: '127.0.0.1',
+            database: 'bookish_import_qa_test',
+            role: 'bookish_import_qa',
+          };
+          if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) {
+            throw new Error('DATABASE_URL and TEST_DATABASE_URL must match');
+          }
+          const url = new URL(process.env.DATABASE_URL);
+          if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
+              url.hostname !== expected.host ||
+              url.pathname !== `/${expected.database}` ||
+              decodeURIComponent(url.username) !== expected.role) {
+            throw new Error('Refusing an unexpected database URL identity');
+          }
+
+          const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
+          await client.connect();
+          try {
+            const result = await client.query('SELECT current_database() AS database, current_user AS role');
+            const identity = result.rows[0];
+            if (identity.database !== expected.database || identity.role !== expected.role) {
+              throw new Error('Refusing a connected database identity mismatch');
+            }
+          } finally {
+            await client.end();
+          }
+          NODE
+
+      - name: Validate schema and generate Prisma client
+        run: |
+          npm run db:validate
+          npm run db:generate
+
+      - name: Migrate only the disposable job database
+        run: npm run db:deploy
+
+      - name: Run synthetic release catalog integration tests
+        run: node --test tests/integration/release-catalog.test.js
+
+      - name: Run synthetic catalog import CLI integration test
+        run: node --test tests/ci/catalog-import-cli.test.js

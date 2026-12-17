@@ -10,8 +10,39 @@ import {
   ReleaseCatalogError,
 } from '../../scripts/catalog/release-catalog.js';
 
+const LOCAL_QA_DATABASE = 'bookish_import_qa_test';
+const LOCAL_QA_ROLE = 'bookish_import_qa';
+
+async function assertDisposableReleaseCatalogDatabase(db) {
+  const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+  if (!testDatabaseUrl || process.env.DATABASE_URL !== testDatabaseUrl) {
+    throw new Error('Release catalog QA requires matching DATABASE_URL and TEST_DATABASE_URL');
+  }
+
+  const url = new URL(testDatabaseUrl);
+  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !['127.0.0.1', 'localhost'].includes(url.hostname)) {
+    throw new Error('Release catalog QA requires a loopback PostgreSQL test database');
+  }
+
+  const database = url.pathname.slice(1);
+  const role = decodeURIComponent(url.username);
+  const isGitHubActions = process.env.GITHUB_ACTIONS === 'true';
+  const isLocalQa = process.env.BOOKISH_RELEASE_CATALOG_QA_LOCAL === '1';
+  const allowedIdentity = (isGitHubActions && database === 'bookish_test' && role === 'bookish') ||
+    (database === LOCAL_QA_DATABASE && role === LOCAL_QA_ROLE && (isGitHubActions || isLocalQa));
+  if (!allowedIdentity) {
+    throw new Error('Release catalog QA refused an unapproved test database identity');
+  }
+
+  const [identity] = await db.$queryRaw`SELECT current_database() AS database, current_user AS role`;
+  if (identity?.database !== database || identity?.role !== role) {
+    throw new Error('Release catalog QA refused because the connected database identity did not match');
+  }
+}
+
 test('PostgreSQL: Supplemental Release Catalog v1 dry-run, apply, blockers, idempotency and stale preflight',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async t => {
+    await assertDisposableReleaseCatalogDatabase(prisma);
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookish-release-test-'));
     const createdBookIds = [];
 
@@ -155,6 +186,46 @@ test('PostgreSQL: Supplemental Release Catalog v1 dry-run, apply, blockers, idem
     const totalBooksMatching = await prisma.book.count({ where: { isbn: isbn1 } });
     assert.equal(totalBooksMatching, 1, 'Exactly one book exists after idempotent re-run');
 
+    // Same normalized work identity with a different ISBN must block a second book.
+    const existingWorkIsbn = '9789999000178';
+    const candidateWorkIsbn = '9789999000161';
+    const existingWork = await prisma.book.create({
+      data: {
+        title: 'Synthetic Duplicate Work',
+        author: 'Synthetic QA Author',
+        isbn: existingWorkIsbn,
+        publicationYear: 2026,
+      },
+    });
+    createdBookIds.push(existingWork.id);
+
+    const duplicateWorkCsvPath = path.join(tempDir, 'duplicate-work.csv');
+    fs.writeFileSync(
+      duplicateWorkCsvPath,
+      'title,author,isbn,publicationDate,coverImageUrl,genres,sourceUrl\n' +
+      `Synthetic Duplicate Work,Synthetic QA Author,${candidateWorkIsbn},2026-07-14,https://example.com/duplicate.jpg,fiction,https://www.penguinrandomhouse.com/synthetic-duplicate\n`
+    );
+
+    const duplicateWorkDryRun = await importReleaseCatalog(prisma, {
+      source: duplicateWorkCsvPath,
+      apply: false,
+    });
+    assert.equal(duplicateWorkDryRun.summary.newBooks, 0);
+    assert.equal(duplicateWorkDryRun.summary.existingWorkCollisions, 1);
+    assert.equal(duplicateWorkDryRun.summary.preflightSafe, false);
+    assert.equal(duplicateWorkDryRun.details.existingWorkCollisions[0].existingIsbn, existingWorkIsbn);
+    assert.notEqual(existingWorkIsbn, candidateWorkIsbn);
+
+    await assert.rejects(
+      () => importReleaseCatalog(prisma, { source: duplicateWorkCsvPath, apply: true }),
+      error => error instanceof ReleaseCatalogError && error.code === 'preflight_blocked',
+    );
+    assert.equal(await prisma.book.findUnique({ where: { isbn: candidateWorkIsbn } }), null);
+    const preservedWork = await prisma.book.findUnique({ where: { id: existingWork.id } });
+    assert.equal(preservedWork.title, 'Synthetic Duplicate Work');
+    assert.equal(preservedWork.author, 'Synthetic QA Author');
+    assert.equal(preservedWork.isbn, existingWorkIsbn);
+
     // 5. Stale preflight: concurrent ISBN insertion triggers rollback
     const staleCsvPath = path.join(tempDir, 'stale.csv');
     fs.writeFileSync(
@@ -207,6 +278,7 @@ test('PostgreSQL: Supplemental Release Catalog v1 dry-run, apply, blockers, idem
 
 test('PostgreSQL: release provenance attaches safely and collision rolls back',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async t => {
+    await assertDisposableReleaseCatalogDatabase(prisma);
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bookish-release-provenance-test-'));
     const isbn = '9789999000130';
     const collisionIsbn = '9789999000147';
