@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { messageFor } from '../lib/http.js';
-import { isCoverHidden } from '../lib/bookCovers.js';
+import { isCoverHidden, openLibraryFallbackCover } from '../lib/bookCovers.js';
 
 export function Icon({ name = 'book', size = 20, ...props }) {
   const paths = {
@@ -19,9 +19,10 @@ export function Icon({ name = 'book', size = 20, ...props }) {
 
 export function Cover({ book, className = '' }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [book.coverImageUrl]);
+  const coverUrl = book.coverImageUrl || openLibraryFallbackCover(book);
+  useEffect(() => setFailed(false), [coverUrl]);
   return <div className={`book-cover ${className}`}>
-    {book.coverImageUrl && !failed && !isCoverHidden(book) ? <img src={book.coverImageUrl} alt={`Cover of ${book.title}`} loading="lazy" onError={() => setFailed(true)} /> :
+    {coverUrl && !failed && !isCoverHidden(book) ? <img src={coverUrl} alt={`Cover of ${book.title}`} loading="lazy" onError={() => setFailed(true)} /> :
       <div className="cover-placeholder"><Icon size={30} /><span>{book.title}</span><small>Cover unavailable</small></div>}
   </div>;
 }
