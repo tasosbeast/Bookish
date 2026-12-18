@@ -150,7 +150,7 @@ export async function bridgeCatalogWorks({ reportRows, artifact, records, author
   const identities = new Map();
   for (const [key, { candidate, editions }] of selected) {
     const source = { key: baseEntry(candidate).key, title: candidate.title, author: candidate.primaryAuthor };
-    const selection = selectEdition(source, [...editions.values()].map(adaptCanonicalCandidateForScoring));
+    const selection = selectEdition(source, [...editions.values()].map(adaptCanonicalCandidateForScoring), { resolveSameWorkTies: true });
     if (selection.status !== 'selected') { entries.set(key, review(candidate, selection.reason)); continue; }
     const entry = resolvedEntry(candidate, selection, artifact.languageCheckDigest);
     const identity = workIdentity(entry.metadata);

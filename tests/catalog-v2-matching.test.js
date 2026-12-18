@@ -190,3 +190,17 @@ test('selection distinguishes no match, below threshold and clear winner', () =>
   assert.equal(MIN_EDITION_SCORE, 55);
   assert.equal(MIN_WINNER_MARGIN, 8);
 });
+
+test('same-work edition ties resolve only when opted in, with equal title/author evidence and a cover', () => {
+  const a = edition({ isbn13: [ISBN_A], providerIds: { editionId: 'a' } });
+  const b = edition({ isbn13: [ISBN_B], providerIds: { editionId: 'b' } });
+  assert.equal(selectEdition(source, [a, b]).reason, 'ambiguous_winner');
+  const tied = selectEdition(source, [b, a], { resolveSameWorkTies: true });
+  assert.equal(tied.status, 'selected');
+  assert.equal(tied.isbn, ISBN_A);
+  const differentTitleEvidence = edition({ isbn13: [ISBN_B], authors: ['John Tolkien'], providerIds: { editionId: 'c' } });
+  assert.equal(selectEdition(source, [a, differentTitleEvidence], { resolveSameWorkTies: true }).reason, 'ambiguous_winner');
+  const noCoverA = edition({ isbn13: [ISBN_A], coverImageUrls: [] });
+  const noCoverB = edition({ isbn13: [ISBN_B], coverImageUrls: [] });
+  assert.equal(selectEdition(source, [noCoverA, noCoverB], { resolveSameWorkTies: true }).reason, 'ambiguous_winner');
+});
