@@ -103,7 +103,8 @@ test('multiple ISBNs on one edition are one contender, ISBN-10 converts, and dum
   const first = await bridge(input, records);
   const reversed = await bridge(input, [...records].reverse());
   assert.deepEqual(first.artifact, reversed.artifact);
-  assert.equal(first.artifact.entries[0].diagnostic.code, 'ambiguous_winner');
+  assert.equal(first.artifact.entries[0].status, 'resolved');
+  assert.equal(first.artifact.entries[0].metadata.isbn, ISBN);
 });
 
 test('bridge uses work covers only as optional fallback and does not invent publication years', async () => {

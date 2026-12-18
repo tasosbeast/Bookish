@@ -162,10 +162,21 @@ function compareEvaluations(left, right) {
     || candidateIdentity(left).localeCompare(candidateIdentity(right));
 }
 
+// Opt-in (bridge only): editions of one confirmed work may tie on score. The tie is resolved only when every
+// contender within the margin has the same title and author evidence as the winner and the winner has a cover,
+// so real title or author ambiguity still goes to review. Order is compareEvaluations (completeness, lowest ISBN).
+function sameWorkTieIsResolvable(eligible, winner, minimumMargin) {
+  if (!winner.reasons.includes('cover')) return false;
+  return eligible.filter(item => winner.score - item.score < minimumMargin).every(item => (
+    item.titleMatch?.kind === winner.titleMatch?.kind && item.authorMatch?.kind === winner.authorMatch?.kind
+  ));
+}
+
 export function selectEdition(source, candidates, {
   workMatch = null,
   minimumScore = MIN_EDITION_SCORE,
   minimumMargin = MIN_WINNER_MARGIN,
+  resolveSameWorkTies = false,
 } = {}) {
   if (!Array.isArray(candidates)) throw new TypeError('Edition candidates must be an array');
   const evaluations = candidates.map(candidate => evaluateEdition(source, candidate, { workMatch }));
@@ -180,7 +191,7 @@ export function selectEdition(source, candidates, {
   if (winner.score < minimumScore) {
     return { status: 'needs_review', reason: 'below_minimum_score', selected: null, topCandidate: winner.candidate, isbn: winner.isbn, score: winner.score, reasons: winner.reasons, runnerUp, margin, evaluations };
   }
-  if (runnerUp && margin < minimumMargin) {
+  if (runnerUp && margin < minimumMargin && !(resolveSameWorkTies && sameWorkTieIsResolvable(eligible, winner, minimumMargin))) {
     return { status: 'needs_review', reason: 'ambiguous_winner', selected: null, topCandidate: winner.candidate, isbn: winner.isbn, score: winner.score, reasons: winner.reasons, runnerUp, margin, evaluations };
   }
   return { status: 'selected', reason: 'clear_winner', selected: winner.candidate, topCandidate: winner.candidate, isbn: winner.isbn, score: winner.score, reasons: winner.reasons, runnerUp, margin, evaluations };
