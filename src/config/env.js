@@ -12,6 +12,9 @@ export function parseEnv(source) {
     CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
     AVATAR_ALLOWED_HOSTS: z.string().optional(),
+    BOOKISH_ADMIN_USER_IDS: z.string().optional()
+      .transform(value => [...new Set((value ?? '').split(',').map(id => id.trim().toLowerCase()).filter(Boolean))])
+      .pipe(z.array(z.string().uuid())),
   }).refine(v => v.JWT_ACCESS_SECRET !== v.JWT_REFRESH_SECRET, {
     message: 'Access and refresh secrets must differ', path: ['JWT_REFRESH_SECRET'],
   }).parse(source);

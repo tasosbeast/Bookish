@@ -411,3 +411,17 @@
 .copyright-page { max-width: 720px; }
 .copyright-page p { margin-block: 0.75rem; }
 .copyright-page a, .footer-copyright { text-decoration: underline; }
+
+.book-request-form { max-width: 520px; display: grid; gap: 10px; margin-block: 24px; padding: 20px; background: white; border-radius: 12px; }
+.book-request-form label { font-weight: 600; }
+.book-request-form input { width: 100%; padding: 10px; border: 1px solid #a8b7b0; border-radius: 6px; }
+.book-request-form .button { justify-self: start; margin-top: 6px; }
+.book-request-list { display: grid; gap: 12px; padding: 0; margin-top: 16px; list-style: none; }
+.book-request-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; background: white; border-radius: 8px; overflow-wrap: anywhere; }
+.book-requests-page h2 { margin-bottom: 12px; }
+.admin-requests-table-wrap { overflow-x: auto; margin-block: 16px; border-radius: 8px; background: white; }
+.admin-requests-table { width: 100%; border-collapse: collapse; min-width: 580px; text-align: left; }
+.admin-requests-table th, .admin-requests-table td { padding: 14px; vertical-align: top; border-bottom: 1px solid #e3e5da; overflow-wrap: anywhere; }
+.admin-requests-table thead th { background: #e0f1f1; font-weight: 600; }
+.admin-requests-table tbody th { max-width: 240px; font-weight: 600; }
+.admin-requests-table tbody td:nth-child(3) { min-width: 140px; }

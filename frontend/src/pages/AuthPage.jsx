@@ -3,13 +3,14 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import { session } from '../lib/api.js';
 import { ApiError } from '../lib/http.js';
+import { safeNext } from '../lib/authNext.js';
 import { ErrorNotice, Icon, Loading } from '../components/shared.jsx';
 
 export default function AuthPage({ signup = false }) {
   const auth = useAuth();
   const [params] = useSearchParams();
   const requested = params.get('next') || '/my-books';
-  const next = /^\/(my-books|books\/[^/?#]+)(\?|$)/.test(requested) ? requested : '/my-books';
+  const next = safeNext(requested);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   if (auth.status === 'restoring') return <div className="container page-space"><Loading /></div>;

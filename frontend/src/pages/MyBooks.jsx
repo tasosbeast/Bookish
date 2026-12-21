@@ -108,6 +108,7 @@ export default function MyBooks() {
         <p className="muted">The stories you’re saving, living in, and looking back on.</p>
       </div>
 
+      <Link className="text-button" to="/book-requests">My book requests</Link>
       <section aria-label="Search your books" className="discovery-controls" style={{ marginTop: '24px' }}>
         <form
           className="search-box"
