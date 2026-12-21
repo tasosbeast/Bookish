@@ -417,3 +417,10 @@ FROM book_requests
 GROUP BY request_key
 ORDER BY request_count DESC, title, author;
 ```
+
+## Admin book request queue
+
+- `BOOKISH_ADMIN_USER_IDS` is an optional server-side configuration of comma-separated Bookish account UUIDs. Blank means no administrators; invalid IDs fail startup. Never configure a real administrator until the account identity and authorization are verified. No client input can grant admin access.
+- `GET /api/admin/access` (bearer authentication required) returns only `{ admin: boolean }` for the current reader.
+- `GET /api/admin/book-requests?page=1&limit=20` requires an active bearer session and a configured admin UUID; ordinary readers receive 403. Returns `{ data: [{ requestKey, title, author, isbns, requestCount, status, bookId }], pagination }`, grouped by normalized work identity, most requested first, stable tie-break by request key. No reader IDs, names, email addresses, or raw request records are returned.
+- A group with multiple different requested ISBNs stays conservatively pending rather than treating one edition as a match for everyone. The queue is read-only and does not authorize approving covers, importing books, rejecting requests, or editing user data. Both endpoints use `Cache-Control: no-store`.

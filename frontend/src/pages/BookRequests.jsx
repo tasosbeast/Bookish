@@ -22,6 +22,7 @@ function ReaderRequests({ initialTitle }) {
   const [error, setError] = useState(null);
   const inFlight = useRef(false);
   const requests = useResource('/book-requests?page=' + page + '&limit=20', 'required');
+  const adminAccess = useResource('/admin/access', 'required');
 
   async function submit(event) {
     event.preventDefault();
@@ -48,6 +49,7 @@ function ReaderRequests({ initialTitle }) {
       <p className="eyebrow">Help us grow the bookshelf</p>
       <h1>My book requests<span className="brand-dot">.</span></h1>
       <p className="muted">Can&apos;t find a book? Request it and check here when it becomes available.</p>
+      {adminAccess.data?.admin === true && !adminAccess.error && <Link className="text-button" to="/admin/book-requests">Admin request queue</Link>}
     </div>
     <form id="book-request-form" className="book-request-form" onSubmit={submit}>
       <h2 className="form-title">Request a book</h2>

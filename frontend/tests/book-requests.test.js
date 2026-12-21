@@ -26,6 +26,7 @@ test('a failed search offers a request, persists it through the API, and display
     const url = new URL(input);
     if (url.pathname === '/api/auth/login') return response({ user: { id: 'reader', username: 'reader' }, accessToken: 'header.' + btoa(JSON.stringify({ exp: Date.now() / 1000 + 900 })) + '.signature', expiresIn: 900 });
     if (url.pathname === '/api/genres') return response({ data: [] });
+    if (url.pathname === '/api/admin/access') return response({ admin: false });
     if (url.pathname === '/api/books') return response({ data: [], pagination: { page: 1, limit: 18, total: 0, totalPages: 0 } });
     if (url.pathname === '/api/book-requests' && options.method === 'POST') {
       posts.push(JSON.parse(options.body));

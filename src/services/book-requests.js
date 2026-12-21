@@ -56,3 +56,28 @@ export async function listBookRequests(userId, { page, limit }) {
   ]);
   return { data: await Promise.all(entries.map(withAvailability)), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
 }
+
+// Group by normalized work identity, never return individual user IDs or account details.
+export async function listAdminBookRequests({ page, limit }) {
+  const offset = (page - 1) * limit;
+  const [groups, totals] = await prisma.$transaction([
+    prisma.$queryRaw`
+      SELECT request_key AS "requestKey", MIN(title) AS title, MIN(author) AS author,
+             ARRAY_REMOVE(ARRAY_AGG(DISTINCT isbn ORDER BY isbn), NULL) AS isbns,
+             COUNT(*)::int AS "requestCount"
+      FROM book_requests
+      GROUP BY request_key
+      ORDER BY COUNT(*) DESC, request_key ASC
+      LIMIT ${limit} OFFSET ${offset}
+    `,
+    prisma.$queryRaw`SELECT COUNT(DISTINCT request_key)::int AS total FROM book_requests`,
+  ]);
+  const total = totals[0].total;
+  const data = await Promise.all(groups.map(async group => {
+    // When multiple editions were requested, do not claim that a single catalog edition satisfies all requests.
+    const availability = group.isbns.length > 1 ? { status: 'pending', bookId: null }
+      : await withAvailability({ title: group.title, author: group.author, isbn: group.isbns[0] ?? null });
+    return { ...group, status: availability.status, bookId: availability.bookId };
+  }));
+  return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+}
