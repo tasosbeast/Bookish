@@ -399,3 +399,21 @@ Response shape:
 
 
 
+
+## Missing book requests
+
+- `GET /api/book-requests?page=1&limit=20` (bearer authentication required) lists only the signed-in reader's requests, most recent first. The response is `{ data: [{ id, title, author, isbn, createdAt, status, bookId }], pagination: { page, limit, total, totalPages } }`.
+- `POST /api/book-requests` (bearer authentication required) takes a title and author (1–200 characters each) and an optional valid ISBN-13. It returns 200 with `{ data: request }`. The server normalizes whitespace and case for work identity; repeat requests by the same reader return the original request rather than creating duplicate rows. User identity comes only from the authenticated session.
+- A request is `pending` until exactly one existing catalog book matches the title and author (and ISBN when supplied) and has a nonempty cover URL; then it is `available` and returns that book's ID. This is a conservative catalog-availability check, not a copyright license check. It never imports books, fetches cover URLs, sends external notifications, or writes to a shelf.
+- Both endpoints set `Cache-Control: no-store`. No public list or admin panel is included in this version.
+
+For the existing catalog operator workflow, a read-only aggregate of requested works (no reader identities) can be obtained from an explicitly approved local snapshot:
+
+```sql
+SELECT MIN(title) AS title, MIN(author) AS author,
+       ARRAY_AGG(DISTINCT isbn) FILTER (WHERE isbn IS NOT NULL) AS requested_isbns,
+       COUNT(*) AS request_count
+FROM book_requests
+GROUP BY request_key
+ORDER BY request_count DESC, title, author;
+```

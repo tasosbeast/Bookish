@@ -44,6 +44,7 @@ model User {
   friendshipsAsUserB     Friendship[]     @relation("FriendshipUserB")
   friendshipsRequestedBy Friendship[]     @relation("FriendshipRequestedBy")
 
+  bookRequests       BookRequest[]
   pushSubscriptions  PushSubscription[]
   activities         Activity[]
 
@@ -271,4 +272,19 @@ model Activity {
   @@index([userId, createdAt(sort: Desc), id])
   @@index([createdAt(sort: Desc), id])
   @@map("activities")
+}
+
+model BookRequest {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  title       String   @db.VarChar(200)
+  author      String   @db.VarChar(200)
+  isbn        String?  @db.VarChar(13)
+  requestKey  String   @map("request_key") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, requestKey])
+  @@index([userId, createdAt(sort: Desc), id])
+  @@map("book_requests")
 }
