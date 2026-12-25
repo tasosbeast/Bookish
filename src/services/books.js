@@ -1,4 +1,4 @@
-import { prisma } from '../lib/prisma.js';
+import { Prisma, prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 
 export const pageInfo = (page, limit, total) => ({ page, limit, total, totalPages: Math.ceil(total / limit) });
@@ -43,15 +43,38 @@ export function bookFilter({ q, genre, author }) {
     ...(search && { OR: ['title', 'author'].map(field => ({ [field]: { contains: search, mode: 'insensitive' } })) }),
   };
 }
+// Comparable form of a title, an author or a query: lower case, without accents or
+// apostrophes, initials joined ("J. R. R." -> "jrr"), other punctuation as spaces.
+const searchable = text => Prisma.sql`btrim(regexp_replace(regexp_replace(regexp_replace(
+  normalize(lower(${text}), NFD), '[\\u0300-\\u036f''\\u2018\\u2019\\u0060\\u00b4]', '', 'g'),
+  '\\.\\s*(?=[^\\s.]\\.)', '', 'g'),
+  '[[:space:][:punct:]\\u2010-\\u2015\\u201c-\\u201e\\u2026]+', ' ', 'g'))`;
+
+// Books whose title and author together contain every word of the query.
+// This scans the catalog; the trigram indexes cannot serve the normalized text.
+async function idsMatchingWords(tx, q) {
+  const rows = await tx.$queryRaw`
+    WITH query AS (SELECT string_to_array(${searchable(Prisma.sql`${q}::text`)}, ' ') AS words),
+    catalog AS MATERIALIZED (
+      SELECT id, ${searchable(Prisma.sql`title`)} || ' ' || ${searchable(Prisma.sql`author`)} AS haystack FROM books
+    )
+    SELECT catalog.id FROM catalog, query
+    WHERE cardinality(query.words) > 0
+      AND NOT EXISTS (SELECT 1 FROM unnest(query.words) AS word WHERE strpos(catalog.haystack, word) = 0)
+  `;
+  return rows.map(row => row.id);
+}
+
 export async function listBooks(query) {
   const { page, limit, sort, order } = query;
-  const where = bookFilter(query);
-  const [books, total] = await prisma.$transaction([
-    prisma.book.findMany({ where, include: genres, skip: (page - 1) * limit, take: limit,
-      orderBy: [{ [sort === 'rating' ? 'averageRating' : 'publicationYear']: { sort: order, nulls: 'last' } }, { id: 'asc' }] }),
-    prisma.book.count({ where }),
-  ], { isolationLevel: 'RepeatableRead' });
-  return { data: books.map(serializeBook), pagination: pageInfo(page, limit, total) };
+  return prisma.$transaction(async tx => {
+    const where = bookFilter(query);
+    if (query.q) where.OR.push({ id: { in: await idsMatchingWords(tx, query.q) } });
+    const books = await tx.book.findMany({ where, include: genres, skip: (page - 1) * limit, take: limit,
+      orderBy: [{ [sort === 'rating' ? 'averageRating' : 'publicationYear']: { sort: order, nulls: 'last' } }, { id: 'asc' }] });
+    const total = await tx.book.count({ where });
+    return { data: books.map(serializeBook), pagination: pageInfo(page, limit, total) };
+  }, { isolationLevel: 'RepeatableRead' });
 }
 export async function bookDetails(id, { page, limit, reviewId }, userId) {
   return prisma.$transaction(async tx => {
