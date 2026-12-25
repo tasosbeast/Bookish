@@ -36,16 +36,18 @@ test('a missing or forged token counts by address', async () => {
   assert.equal(policy(refreshAsAccess), policy(guest));
 });
 
-test('refresh is limited by the account in the cookie, and guests do not share its small limit', async () => {
+test('refresh is limited by the session in the cookie, and guests do not share its small limit', async () => {
   // Without the CSRF header the request stops right after the limiter.
   const refresh = cookie => {
     const call = request(app).post('/api/auth/refresh');
     return cookie ? call.set('Cookie', `bookish_refresh=${cookie}`) : call;
   };
-  const cookie = tokensFor().refreshToken;
+  const userId = randomUUID();
+  const sessionOf = () => signTokens(userId, randomUUID(), new Date(Date.now() + 60000)).refreshToken;
+  const cookie = sessionOf();
   assert.ok((await repeat(30, () => refresh(cookie))).every(status => status === 403));
   await refresh(cookie).expect(429);
-  await refresh(tokensFor().refreshToken).expect(403);
+  await refresh(sessionOf()).expect(403); // The same reader on another device.
   assert.ok((await repeat(40, () => refresh())).every(status => status === 403));
 });
 
