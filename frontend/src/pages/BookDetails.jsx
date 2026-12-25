@@ -18,6 +18,18 @@ function Review({ review, canLike, onSaved, next }) {
   return <article className="review-card" id={`review-${review.id}`}><div className="review-heading"><div className="review-author"><span className="avatar">{review.user.username[0].toUpperCase()}</span><div><strong>{review.user.username}</strong><time dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</time></div></div><Rating value={review.rating} /></div>{review.reviewText ? <p className="review-text">{review.reviewText}</p> : <p className="muted small italic">This reader left a rating.</p>}<ErrorNotice error={error} />{canLike ? <button className={`like-button ${review.likedByMe ? 'is-liked' : ''}`} aria-pressed={review.likedByMe} disabled={busy} onClick={saveLike}><Icon name="heart" size={17} />{busy ? 'Saving…' : review.likedByMe ? 'Liked' : 'Like'}<span>{review.likesCount}</span></button> : <Link className="like-button" to={`/login?next=${encodeURIComponent(next)}`}><Icon name="heart" size={17} />Log in to like<span>{review.likesCount}</span></Link>}</article>;
 }
 
+const DESCRIPTION_LIMIT = 600;
+const DESCRIPTION_PREVIEW = 450;
+
+// Long descriptions start shortened, so the shelf controls stay within reach on a phone.
+function Description({ text }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!text) return <p className="book-description">There isn’t a description for this book yet.</p>;
+  if (text.length <= DESCRIPTION_LIMIT) return <p className="book-description">{text}</p>;
+  const preview = `${text.slice(0, DESCRIPTION_PREVIEW).replace(/\s+\S*$/, '').replace(/\s*\n.{0,60}$/, '')}…`;
+  return <><p className="book-description" id="book-description">{expanded ? text : preview}</p><button type="button" className="text-button description-toggle" aria-expanded={expanded} aria-controls="book-description" onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Read more'}</button></>;
+}
+
 export default function BookDetails() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
@@ -88,7 +100,7 @@ export default function BookDetails() {
   const bookStatus = book.loading ? 'Updating book and reviews…' : book.error ? 'Showing previously loaded book and reviews.' : null;
   const personalStatus = personal.loading ? 'Updating your reading data…' : personal.error && personalData ? 'Showing previously loaded reading data.' : null;
 
-  return <div className="container details-page"><Link className="back-link" to={backToDiscover}>← Back to discover</Link><ErrorNotice error={book.error} retry={book.reload} />{bookStatus && <p className="muted small" role="status" aria-live="polite">{bookStatus}</p>}<section className="book-detail-grid"><DetailCover key={data.id ?? data.isbn} book={data} /><div className="detail-copy"><p className="eyebrow">Between the covers</p><h1>{data.title}</h1><p className="detail-author">by <Link className="author-filter" to={`/?author=${encodeURIComponent(data.author)}`}>{data.author}</Link></p><Rating value={data.averageRating} count={data.ratingsCount} /><Genres genres={data.genres} /><p className="book-description">{data.description || 'There isn’t a description for this book yet.'}</p><dl className="book-facts">{data.publicationYear && <div><dt>Published</dt><dd>{data.publicationYear}</dd></div>}{data.isbn && <div><dt>ISBN</dt><dd>{data.isbn}</dd></div>}</dl>
+  return <div className="container details-page"><Link className="back-link" to={backToDiscover}>← Back to discover</Link><ErrorNotice error={book.error} retry={book.reload} />{bookStatus && <p className="muted small" role="status" aria-live="polite">{bookStatus}</p>}<section className="book-detail-grid"><DetailCover key={data.id ?? data.isbn} book={data} /><div className="detail-copy"><p className="eyebrow">Between the covers</p><h1>{data.title}</h1><p className="detail-author">by <Link className="author-filter" to={`/?author=${encodeURIComponent(data.author)}`}>{data.author}</Link></p><Rating value={data.averageRating} count={data.ratingsCount} /><Genres genres={data.genres} /><Description key={data.id} text={data.description} /><dl className="book-facts">{data.publicationYear && <div><dt>Published</dt><dd>{data.publicationYear}</dd></div>}{data.isbn && <div><dt>ISBN</dt><dd>{data.isbn}</dd></div>}</dl>
       {notice && <p className="success-notice" role="status"><Icon name="check" size={18} />{notice}</p>}
       {auth.user ? <><ErrorNotice error={personal.error} retry={personal.reload} />{personalStatus && <p className="muted small" role="status" aria-live="polite">{personalStatus}</p>}{personalData ? <ShelfForm key={`${id}-${auth.user.id}`} personal={personalData} onSaved={saved} onSaveStart={() => setNotice('')} /> : personal.loading ? <Loading /> : null}</> : <div className="join-note"><h2>Make it part of your story.</h2><p>Keep track of your reading and share your thoughts.</p><Link className="button" to={`/login?next=${encodeURIComponent(path)}`}>Log in to add this book <Icon name="arrow" size={17} /></Link></div>}
     </div></section>
