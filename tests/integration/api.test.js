@@ -8,7 +8,8 @@ import { prisma } from '../../src/lib/prisma.js';
 
 test('PostgreSQL: authentication, search, rating synchronization and concurrent likes',
   { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async t => {
-    const tag = randomUUID().replaceAll('-', '').slice(0, 12);
+    // Letters only: a tag containing "50" would also match the '50%_' search below.
+    const tag = randomUUID().replaceAll('-', '').slice(0, 12).replace(/\d/g, digit => 'ghijklmnop'[digit]);
     const userIds = [];
     const bookIds = [];
     let genreId;
