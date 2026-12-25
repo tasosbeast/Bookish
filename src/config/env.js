@@ -12,6 +12,8 @@ export function parseEnv(source) {
     CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
     AVATAR_ALLOWED_HOSTS: z.string().optional(),
+    OPEN_LIBRARY_SEARCH_FILL: z.enum(['true', 'false', '']).default(''),
+    OPEN_LIBRARY_DAILY_LIMIT: z.coerce.number().int().min(0).max(10000).default(500),
     BOOKISH_ADMIN_USER_IDS: z.string().optional()
       .transform(value => [...new Set((value ?? '').split(',').map(id => id.trim().toLowerCase()).filter(Boolean))])
       .pipe(z.array(z.string().uuid())),
@@ -28,7 +30,12 @@ export function parseEnv(source) {
   // Unset or blank keeps the exact Gravatar and lh3–lh6.googleusercontent.com hosts.
   // A comma-separated list replaces that default. Only a "*.example.com" entry
   // matches subdomains.
-  return { ...config, AVATAR_ALLOWED_HOSTS: parseAvatarHosts(config.AVATAR_ALLOWED_HOSTS) };
+  return {
+    ...config,
+    AVATAR_ALLOWED_HOSTS: parseAvatarHosts(config.AVATAR_ALLOWED_HOSTS),
+    // On in production unless set to false; off elsewhere unless set to true.
+    OPEN_LIBRARY_SEARCH_FILL: config.OPEN_LIBRARY_SEARCH_FILL ? config.OPEN_LIBRARY_SEARCH_FILL === 'true' : config.NODE_ENV === 'production',
+  };
 }
 
 export const env = parseEnv(process.env);
