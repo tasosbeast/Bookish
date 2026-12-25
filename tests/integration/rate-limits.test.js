@@ -51,16 +51,20 @@ test('refresh is limited by the session in the cookie, and guests do not share i
   assert.ok((await repeat(40, () => refresh())).every(status => status === 403));
 });
 
-test('failed logins block one email without blocking other readers', { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async t => {
+test('failed logins block one email from any address without blocking other readers', { skip: !process.env.TEST_DATABASE_URL, timeout: 60000 }, async t => {
   const tag = randomUUID().slice(0, 8);
   const password = 'correct horse battery staple';
-  const post = (path, body) => request(app).post(`/api/auth/${path}`).set('X-Bookish-CSRF', '1').send(body);
+  // Each request arrives from a new address, as it can through the website's proxy.
+  const hops = app.get('trust proxy');
+  app.set('trust proxy', 1);
+  let host = 0;
+  const post = (path, body) => request(app).post(`/api/auth/${path}`).set('X-Bookish-CSRF', '1').set('X-Forwarded-For', `203.0.113.${++host}`).send(body);
   const emails = [`${tag}_a@example.com`, `${tag}_b@example.com`];
-  t.after(async () => { await prisma.user.deleteMany({ where: { email: { in: emails } } }); await prisma.$disconnect(); });
+  t.after(async () => { app.set('trust proxy', hops); await prisma.user.deleteMany({ where: { email: { in: emails } } }); await prisma.$disconnect(); });
   for (const [i, email] of emails.entries()) await post('signup', { username: `limit_${tag}_${i}`, email, password }).expect(201);
 
   assert.deepEqual(await repeat(3, () => post('login', { email: emails[0], password })), [200, 200, 200]);
-  assert.ok((await repeat(10, () => post('login', { email: emails[0], password: 'wrong password value' }))).every(status => status === 401));
+  assert.ok((await repeat(20, () => post('login', { email: emails[0], password: 'wrong password value' }))).every(status => status === 401));
   await post('login', { email: emails[0].toUpperCase(), password }).expect(429);
   await post('login', { email: emails[1], password }).expect(200);
 });
