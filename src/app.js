@@ -2,12 +2,12 @@ import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import { rateLimit } from 'express-rate-limit';
 import { randomUUID } from 'node:crypto';
 import { env } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { prisma } from './lib/prisma.js';
 import { errorHandler } from './middleware/error-handler.js';
+import { apiLimit } from './middleware/rate-limits.js';
 import { authRouter } from './routes/auth.js';
 import { booksRouter } from './routes/books.js';
 import { bookRequestsRouter } from './routes/book-requests.js';
@@ -31,8 +31,7 @@ app.use((req, res, next) => { req.id = randomUUID(); res.set('X-Request-ID', req
 app.use(helmet());
 app.use(cors({ origin: env.CLIENT_ORIGIN, credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Bookish-CSRF'] }));
-app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false,
-  message: { error: { code: 'RATE_LIMITED', message: 'Too many requests; try again later' } } }));
+app.use('/api', apiLimit);
 app.use(express.json({ limit: '32kb' }));
 app.use(cookieParser());
 app.get('/health', (req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok' }));
