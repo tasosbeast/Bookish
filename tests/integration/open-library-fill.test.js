@@ -122,6 +122,11 @@ test('Open Library search fill', { skip: !process.env.TEST_DATABASE_URL, timeout
     assert.equal(await fill(query('qwyx one'), 0), false);
     assert.equal(await fill(query('qwyx two'), 0), false);
     assert.equal(limited.calls.length, 1, 'a rate limit pauses further lookups');
+    const limitedCovers = fakeLibrary([doc('Qwyx One', 'Ana'), doc('Qwyx Two', 'Ana')], { coverStatus: 429 });
+    const fillCovers = fillWith(limitedCovers);
+    await fillCovers(query('qwyx one'), 0);
+    await fillCovers(query('qwyx two'), 0);
+    assert.equal(limitedCovers.calls.length, 1, 'a cover rate limit pauses lookups too');
     assert.equal(await prisma.book.count({ where: { title: { startsWith: 'Qwyx' } } }), 0);
   });
 

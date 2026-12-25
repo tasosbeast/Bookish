@@ -126,16 +126,20 @@ export function createOpenLibraryFill({
   const remembered = new Map(); // folded query -> { until, lookup }
   let queue = Promise.resolve(), queued = 0, lastCall = -Infinity, pausedUntil = 0;
 
+  function requireAllowed(status) {
+    if (status !== 403 && status !== 429) return;
+    pausedUntil = now() + pauseMs;
+    throw new Error(`Open Library returned HTTP ${status}`);
+  }
+
   async function search(query) {
     if (now() < pausedUntil || await addedToday(prisma) >= dailyLimit) return 0;
     await sleep(Math.max(0, lastCall + paceMs - now()));
     lastCall = now();
     const url = `${SEARCH_URL}?${new URLSearchParams({ q: query, fields: FIELDS, lang: 'en', limit: '10' })}`;
     const response = await fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000), redirect: 'error' });
-    if (!response.ok) {
-      if (response.status === 403 || response.status === 429) pausedUntil = now() + pauseMs;
-      throw new Error(`Open Library returned HTTP ${response.status}`);
-    }
+    requireAllowed(response.status);
+    if (!response.ok) throw new Error(`Open Library returned HTTP ${response.status}`);
     const body = await response.json();
     const matches = (Array.isArray(body?.docs) ? body.docs : []).map(doc => bookFromSearchResult(query, doc)).filter(Boolean);
     if (!matches.length) return 0;
@@ -145,6 +149,7 @@ export function createOpenLibraryFill({
       if (candidates.length < MAX_ADDED_PER_SEARCH && ![...known, ...candidates].some(existing => isSameBook(existing, book))) candidates.push(book);
     }
     const covers = await Promise.all(candidates.map(book => checkCoverUrl(book.coverImageUrl, { fetchImpl, sleep })));
+    for (const cover of covers) requireAllowed(cover.status);
     const ready = candidates.filter((book, index) => covers[index].ok);
     return ready.length ? addBooks(ready, { dailyLimit }) : 0;
   }
