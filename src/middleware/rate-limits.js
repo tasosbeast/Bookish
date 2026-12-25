@@ -32,8 +32,9 @@ export const sessionLimit = limiter(perReader(session, 30, 600));
 export const signupLimit = limiter({ windowMs: 15 * MINUTE, limit: 20, keyGenerator: address });
 export const loginLimit = limiter({ windowMs: 15 * MINUTE, limit: 100, keyGenerator: address });
 // Password guessing against one account. Runs after validation, which normalizes
-// the email. The address keeps one source from locking the account everywhere.
+// the email. Counted by email alone: through the website the proxy address changes
+// between requests, so including it would restart the count.
 export const loginFailureLimit = limiter({
-  windowMs: 15 * MINUTE, limit: 10, skipSuccessfulRequests: true,
-  keyGenerator: req => `login:${req.validated.body.email}:${address(req)}`,
+  windowMs: 15 * MINUTE, limit: 20, skipSuccessfulRequests: true,
+  keyGenerator: req => `login:${req.validated.body.email}`,
 });
