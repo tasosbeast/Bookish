@@ -91,7 +91,7 @@ Public endpoint returning all genres currently assigned to at least one book, so
 - `genre`: exact genre slug.
 - `author`: literal case-insensitive substring of the author display string, 1–200 characters. It is combined with `q` and `genre` when supplied.
 - `sort`: `rating` (default) or `publicationYear`; `order`: `asc` or `desc` (default).
-- `q`: literal case-insensitive substring of title or author, 1–200 characters. `%`, `_` and backslash are escaped; Prisma uses parameterized PostgreSQL ILIKE, supported by the migration's GIN trigram indexes. Very short searches may still scan.
+- `q`: 1–200 characters. A book matches when the text is a literal case-insensitive substring of its title or author, or when every word of it occurs somewhere in the title and author together, in any order. Word matching ignores case, accents, apostrophes and other punctuation, so `sarah j maas` finds `Sarah J. Maas` and `it ends with us hoover` finds the title by that author. `%`, `_` and backslash have no wildcard meaning. Word matching scans the catalog.
 - Both sorts place null values last and use ID as a deterministic tie-breaker. Pagination is bounded **offset pagination** for this API; use cursor pagination if large-catalog navigation becomes necessary. Concurrent changes between separate requests can move results between pages.
 
 Response: `{ "data": [ ...booksWithGenres ], "pagination": { "page": 1, "limit": 20, "total": 50, "totalPages": 3 } }`. `averageRating` is a JSON number or null. Book objects describe `publicationYear` (`integer | null`) and `publicationDate` (`"YYYY-MM-DD" | null`, representing the exact edition publication date when known). Counts and results within each request share a repeatable-read snapshot.
