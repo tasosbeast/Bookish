@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { Avatar } from '../components/Avatar.jsx';
-import { Cover, EmptyState, ErrorNotice, Loading } from '../components/shared.jsx';
+import { Cover, CoverCredit, EmptyState, ErrorNotice, Loading } from '../components/shared.jsx';
 
 function renderStars(rating) {
   if (!rating || rating < 1) return '';
@@ -95,6 +95,7 @@ function ActivityCard({ activity }) {
             <Link to={`/books/${book.id}`}>{book.title}</Link>
           </h2>
           <p className="feed-book-author">by {book.author}</p>
+          <CoverCredit book={book} />
         </div>
       </div>
     </article>

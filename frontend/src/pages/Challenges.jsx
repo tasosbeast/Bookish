@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
-import { Cover, ErrorNotice, Loading } from '../components/shared.jsx';
+import { Cover, CoverCredit, ErrorNotice, Loading } from '../components/shared.jsx';
 
 function formatFinishedDate(dateString) {
   if (!dateString) return '';
@@ -148,6 +148,7 @@ export default function Challenges() {
                         Finished {formatFinishedDate(book.finishedAt)}
                       </time>
                     )}
+                    <CoverCredit book={book} />
                   </div>
                 </article>
               ))}

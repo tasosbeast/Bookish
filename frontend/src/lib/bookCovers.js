@@ -22,6 +22,13 @@ export function openLibraryFallbackCover(book) {
   return id ? `https://covers.openlibrary.org/b/id/${id}-L.jpg?default=false` : null;
 }
 
+// Google requires its logo and a link to its page of the book wherever we show one of its covers.
+export function googleBooksEdition(book) {
+  if (isCoverHidden(book)) return null;
+  const volume = /^https:\/\/books\.google\.com\/books\/content\?(?:.*&)?id=([\w-]+)/.exec(book.coverImageUrl ?? '')?.[1];
+  return volume ? `https://books.google.com/books?id=${volume}` : null;
+}
+
 export function googleBooksCover(book) {
   if (!copyrightEmail || isCoverHidden(book) || book.coverImageUrl || openLibraryFallbackCover(book)) return null;
   const volume = googleBooksEditions.get(book.isbn?.replace(/[ -]/g, ''));

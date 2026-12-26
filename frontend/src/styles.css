@@ -410,6 +410,11 @@
 
 
 
+/* Google covers must be shown whole. */
+.book-cover img[src^="https://books.google.com/"] { object-fit: contain; }
+.cover-credit { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin-top: 10px; font-size: 11px; }
+.cover-credit a { color: var(--color-leaf); text-decoration: underline; text-underline-offset: 3px; }
+.detail-cover-wrap .cover-credit { justify-content: center; margin-top: 16px; font-size: 13px; }
 .cover-source-credit { display: block; margin: 4px auto 0; }
 .copyright-page { max-width: 720px; }
 .copyright-page p { margin-block: 0.75rem; }

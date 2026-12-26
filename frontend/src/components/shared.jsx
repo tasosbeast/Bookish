@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { messageFor } from '../lib/http.js';
-import { isCoverHidden, openLibraryFallbackCover } from '../lib/bookCovers.js';
+import { googleBooksEdition, isCoverHidden, openLibraryFallbackCover } from '../lib/bookCovers.js';
 
 export function Icon({ name = 'book', size = 20, ...props }) {
   const paths = {
@@ -24,6 +24,15 @@ export function Cover({ book, className = '' }) {
   return <div className={`book-cover ${className}`}>
     {coverUrl && !failed && !isCoverHidden(book) ? <img src={coverUrl} alt={`Cover of ${book.title}`} loading="lazy" onError={() => setFailed(true)} /> :
       <div className="cover-placeholder"><Icon size={30} /><span>{book.title}</span><small>Cover unavailable</small></div>}
+  </div>;
+}
+
+export function CoverCredit({ book }) {
+  const edition = googleBooksEdition(book);
+  if (!edition) return null;
+  return <div className="cover-credit">
+    <a href={edition} aria-label={`View ${book.title} on Google Books`}>Google Books</a>
+    <img src="https://books.google.com/googlebooks/images/poweredby.png" alt="Powered by Google" width="62" height="30" loading="lazy" />
   </div>;
 }
 
