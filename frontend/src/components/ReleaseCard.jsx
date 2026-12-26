@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Cover, Rating, Genres, Icon } from './shared.jsx';
+import { Cover, CoverCredit, Rating, Genres, Icon } from './shared.jsx';
 
 export function formatReleaseDate(dateString, type = 'new') {
   if (!dateString) return '';
@@ -31,6 +31,7 @@ export function ReleaseCard({ book, type = 'new', onSelectAuthor, onSelectGenre 
           )}
         </p>
         <Genres genres={book.genres} onSelect={onSelectGenre} />
+        <CoverCredit book={book} />
       </div>
     </article>
   );

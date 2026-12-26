@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import { useResource } from '../hooks/useResource.js';
-import { Cover, Rating, Genres, Icon, EmptyState, ErrorNotice, Loading, Pagination, pageNumber } from '../components/shared.jsx';
+import { Cover, CoverCredit, Rating, Genres, Icon, EmptyState, ErrorNotice, Loading, Pagination, pageNumber } from '../components/shared.jsx';
 import { ReleaseCard } from '../components/ReleaseCard.jsx';
 import { api } from '../lib/api.js';
 import { messageFor } from '../lib/http.js';
@@ -156,6 +156,7 @@ export default function Discover() {
                     </button>
                   </p>
                   <Genres genres={book.genres} onSelect={slug => change({ genre: slug })} />
+                  <CoverCredit book={book} />
                   {book.reason && (
                     <p className="pick-reason">
                       {book.reason.type === 'author'
@@ -271,7 +272,7 @@ export default function Discover() {
       {q || genre || author ? <div className="filter-line">{q && <div className="filter-item"><span>Search</span><button type="button" className="active-filter" aria-label={`Clear search filter: ${q}`} onClick={() => { setSearch(''); change({ q: null }); }}><span className="active-filter-label">{q}</span><Icon name="close" size={14} /></button></div>}{genre && <div className="filter-item"><span>Genre</span><button type="button" className="active-filter" aria-label={`Clear genre filter: ${genreName}`} onClick={() => change({ genre: null })}><span className="active-filter-label">{genreName}</span><Icon name="close" size={14} /></button></div>}{author && <div className="filter-item"><span>Author</span><button type="button" className="active-filter" aria-label={`Clear author filter: ${author}`} onClick={() => change({ author: null })}><span className="active-filter-label">{author}</span><Icon name="close" size={14} /></button></div>}</div> : <p className="genre-hint">See something you like? Choose a genre label on a book to explore more.</p>}
       {resource.error && <ErrorNotice error={resource.error} retry={resource.reload} />}
       {initialLoading ? <Loading cards /> : resource.data?.data.length ? <>
-        <div className="book-grid">{resource.data.data.map(book => <article className="book-card" key={book.id}><Link to={`/books/${book.id}`} state={{ returnTo }} className="cover-link" aria-label={`Read about ${book.title}`}><Cover book={book} /><span className="cover-open"><Icon name="arrow" /></span></Link><div className="book-card-meta"><Rating value={book.averageRating} /><h3><Link to={`/books/${book.id}`} state={{ returnTo }}>{book.title}</Link></h3><p><button type="button" className="author-filter" onClick={() => change({ author: book.author })}>{book.author}</button></p><Genres genres={book.genres} onSelect={slug => change({ genre: slug })} /></div></article>)}</div>
+        <div className="book-grid">{resource.data.data.map(book => <article className="book-card" key={book.id}><Link to={`/books/${book.id}`} state={{ returnTo }} className="cover-link" aria-label={`Read about ${book.title}`}><Cover book={book} /><span className="cover-open"><Icon name="arrow" /></span></Link><div className="book-card-meta"><Rating value={book.averageRating} /><h3><Link to={`/books/${book.id}`} state={{ returnTo }}>{book.title}</Link></h3><p><button type="button" className="author-filter" onClick={() => change({ author: book.author })}>{book.author}</button></p><Genres genres={book.genres} onSelect={slug => change({ genre: slug })} /><CoverCredit book={book} /></div></article>)}</div>
       </> : !resource.error && <EmptyState title={emptyPage ? 'No books on this page' : hasFilters ? noResultsTitle : 'The first chapter is still to come'} action={emptyPage ? <button className="button secondary" onClick={() => change({ page: 1 }, true)}>Back to first page</button> : hasFilters && <div className="my-books-empty-actions"><button className="button secondary" onClick={() => { setSearch(''); setParams({}); }}>Clear filters</button>{q && !genre && !author && !resource.loading && resource.data?.pagination.total === 0 && <Link className="button" to={'/book-requests?' + new URLSearchParams({ title: q })}>Request this book</Link>}</div>}>{emptyPage ? 'Return to the first page to explore the books in these results.' : hasFilters ? 'Try a different title, author, or genre. A good read may be just one search away.' : 'There aren’t any books in the catalog yet. When books are added, you’ll find them here.'}</EmptyState>}
       {!resource.loading && <Pagination pagination={resource.data?.pagination} onPage={page => change({ page }, true)} />}
     </section>

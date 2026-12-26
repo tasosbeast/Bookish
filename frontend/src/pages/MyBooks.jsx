@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useResource } from '../hooks/useResource.js';
 import { ShelfForm } from '../components/ReadingForms.jsx';
-import { Cover, Genres, Rating, EmptyState, ErrorNotice, Loading, Pagination, statuses, pageNumber, Icon } from '../components/shared.jsx';
+import { Cover, CoverCredit, Genres, Rating, EmptyState, ErrorNotice, Loading, Pagination, statuses, pageNumber, Icon } from '../components/shared.jsx';
 
 function formatFinishedDate(dateString) {
   if (!dateString) return '';
@@ -196,6 +196,7 @@ export default function MyBooks() {
                         </h2>
                         <p className="muted">{entry.book.author}</p>
                         <Rating value={entry.book.averageRating} />
+                        <CoverCredit book={entry.book} />
                       </div>
                       <div className="shelf-personal">
                         <span className="status-badge">

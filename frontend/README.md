@@ -60,4 +60,6 @@ The public footer links to the cover policy at /copyright. Set the public VITE_C
 
 Existing catalog cover URLs are loaded from their source. A manually verified Google Books edition can provide a linked thumbnail on the book details page when the catalog has no image. Check the exact ISBN and provider display terms before adding an edition to the map in frontend/src/lib/bookCovers.js.
 
+When a catalog cover URL points to Google Books, every place that shows the cover also shows Google's logo and a link to that edition, as Google requires. Render `CoverCredit` next to any new use of `Cover`. These catalog covers do not depend on VITE_COPYRIGHT_EMAIL.
+
 Review incoming reports promptly and record the affected Bookish page, the decision and the response. To hide a cover, add the internal Bookish book ID to VITE_HIDDEN_COVER_BOOK_IDS and rebuild the frontend. The setting hides the image in Bookish while the report is reviewed. It does not remove the image from the provider.

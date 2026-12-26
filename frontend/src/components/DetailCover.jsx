@@ -1,5 +1,5 @@
 ﻿import { useState } from 'react';
-import { Cover } from './shared.jsx';
+import { Cover, CoverCredit } from './shared.jsx';
 import { googleBooksCover } from '../lib/bookCovers.js';
 
 export default function DetailCover({ book }) {
@@ -14,6 +14,7 @@ export default function DetailCover({ book }) {
       <img className="cover-source-credit" src="https://books.google.com/googlebooks/images/poweredby.png" alt="Powered by Google" />
     </> : <>
       <Cover book={book} className="detail-cover" />
+      <CoverCredit book={book} />
       {source && <a className="cover-caption" href={source.edition}>View on Google Books</a>}
     </>}
   </div>;
