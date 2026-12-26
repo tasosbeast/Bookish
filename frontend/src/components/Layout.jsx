@@ -34,6 +34,6 @@ export default function Layout() {
     </div></header>
     {(auth.error || auth.logoutError) && <div className="container pt-4"><ErrorNotice error={auth.logoutError || auth.error} retry={auth.error ? () => session.refresh().catch(() => {}) : undefined} /></div>}
     <main id="main" tabIndex={-1}><Outlet /></main>
-    <footer className="site-footer container"><BrandWordmark className="footer-brand" /><span>A home for your next chapter.</span><span className="footer-note">Book metadata and covers: <a href="https://openlibrary.org/">Open Library</a></span><span className="footer-note"><a href={feedbackUrl} target="_blank" rel="noopener noreferrer">Send feedback</a></span><Link className="footer-copyright" to="/copyright">Copyright / Report a cover</Link></footer>
+    <footer className="site-footer container"><BrandWordmark className="footer-brand" /><span>A home for your next chapter.</span><span className="footer-note">Book metadata and covers: <a href="https://openlibrary.org/">Open Library</a> and <a href="https://hardcover.app/">Hardcover</a></span><span className="footer-note"><a href={feedbackUrl} target="_blank" rel="noopener noreferrer">Send feedback</a></span><Link className="footer-copyright" to="/copyright">Copyright / Report a cover</Link></footer>
   </div>;
 }
